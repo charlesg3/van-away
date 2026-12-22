@@ -25,7 +25,7 @@ button.zone,#bHeat{display:inline-flex;align-items:center;justify-content:center
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}.dot.ok{background:var(--teal)}.dot.bad{background:var(--red)}
 main{flex:1;padding:4px 20px 110px;display:flex;flex-direction:column;gap:14px}
 main>section{display:flex;flex-direction:column;gap:14px}
-section[hidden]{display:none!important}
+section[hidden],[hidden]{display:none!important}  /* the hidden attribute wins over display rules (the history sheet is display:flex) */
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .caps{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .big{font:600 64px/1 var(--num)}.mid{font:600 36px/1 var(--num)}
