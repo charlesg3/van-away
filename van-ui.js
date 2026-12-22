@@ -47,7 +47,7 @@ const HKEYS = {
   solar: ['Solar', 'W', 0, () => num('sensor/Solar')],
   alt: ['Alternator', 'W', 0, () => num('sensor/Alternator')],
   cabin: ['Cabin', '°F', 0, () => { const c = fnum((S['climate/Heater'] || {}).current_temperature); return isNaN(c) ? NaN : cToF(c); }],
-  outside: ['Outside', '°F', 0, () => num('sensor/Hourly 1 temperature')],
+  outside: ['Outside', '°F', 0, () => outsideF()],
   fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
   grey: ['Grey tank', '%', 0, () => num('sensor/Grey tank'), [0, 100]],
 };
@@ -97,10 +97,11 @@ function shell() {
         <div class="card"><div class="sub ic">${svg('plug')}Loads</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
       <div class="card">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Vincent's engine (WiCAN)</div><div style="text-align:right"><div id="eng" class="state" style="justify-content:flex-end">--</div><div id="vehAge" class="sub">--</div></div></div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div style="text-align:right"><div id="eng" class="state" style="justify-content:flex-end">--</div><div id="vehAge" class="sub">--</div></div></div>
         <div class="grid2"><div><div class="sub" id="fuelLbl">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
           <div><div class="sub">Starter battery</div><div id="start" class="mid">-- V</div></div></div>
         <div class="bar"><i id="fuelBar" style="background:var(--amber)"></i></div>
+        <div class="row" style="align-items:center"><div class="sub">Odometer</div><div id="odo" style="font-weight:600">-- mi</div></div>
       </div>
     </section>
     <section id="p-water" hidden>
@@ -120,6 +121,7 @@ function shell() {
         <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
           <button id="bUp" aria-label="Raise set point">+</button></div>
+        <button id="bPrime" class="zone ghost" hidden>Prime fuel</button>
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
@@ -168,6 +170,15 @@ const bri = (id) => (S[id] && typeof S[id].brightness === 'number' ? S[id].brigh
 const fmt = (v, d = 0) => (isNaN(v) ? '--' : v.toFixed(d));
 const cToF = (c) => c * 1.8 + 32;
 const fToC = (f) => (f - 32) / 1.8;
+// Outside, °F: the main unit's value (the van's air temperature while the WiCAN sends it, else the forecast for this
+// hour). Older main unit builds have only the forecast.
+// Heater on: the climate mode, or a burning machine state. The heater component shows Off while status byte 0 holds
+// a fault code, and that code can be an old one while the heater runs (2026-12-22).
+const heaterOn = () => {
+  const h = S['climate/Heater'] || {}, st = (S['text_sensor/Heater state'] || {}).value;
+  return (!!h.mode && h.mode !== 'OFF') || st === 'Normal' || st === 'Cleaning';
+};
+const outsideF = () => { const o = num('sensor/Outside temperature'); return isNaN(o) ? num('sensor/Hourly 1 temperature') : o; };
 
 // ---- Transports. Each has start(), light(name, on, brightness), toggle(name), heater({mode} or {target}). ----
 const AWAY = window.VAN_AWAY || null;
@@ -187,6 +198,7 @@ function localTransport() {
     light: (name, onOff, b) => (onOff ? L(name, 'turn_on', b ? `?brightness=${b}` : '') : L(name, 'turn_off')),
     toggle: (name) => L(name, 'toggle'),
     dump: (open) => post(`/switch/Grey%20dump/${open ? 'turn_on' : 'turn_off'}`),
+    prime: () => post('/button/Heater%20prime%20fuel/press'),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
     // GET /history on the main unit. null when it does not answer.
     history: async (k, r) => {
@@ -204,12 +216,13 @@ const NAMES = {
   light: ['Roof white', 'Roof red', 'Floor', 'Awning'],
   sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator',
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
-    'Fuel level', 'Starter battery', 'Vehicle data time', 'Fuel level (estimated)', 'Heater days since run',
+    'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run',
+    'Odometer', 'Outside temperature', 'Outside temperature (van)',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due'],
-  text_sensor: ['Heater low fuel stop'],
+  text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state'],
   number: ['Van latitude', 'Van longitude', 'Dump time'],
   climate: ['Heater'],
 };
@@ -217,7 +230,8 @@ const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9
 
 function mqttTransport(cfg) {
   const byOid = {};
-  for (const [dom, list] of Object.entries(NAMES)) for (const n of list) byOid[`${dom}/${oid(n)}`] = `${dom}/${n}`;
+  // ESPHome publishes text sensors under the sensor domain (<prefix>/sensor/<object_id>/state).
+  for (const [dom, list] of Object.entries(NAMES)) for (const n of list) byOid[`${dom === 'text_sensor' ? 'sensor' : dom}/${oid(n)}`] = `${dom}/${n}`;
   const P = cfg.prefix;
   let client = null, vanOnline = false;
   const pub = (t, m) => client && client.publish(`${P}/${t}`, m, { qos: 0, retain: false });
@@ -235,23 +249,26 @@ function mqttTransport(cfg) {
         const msg = buf.toString();
         if (topic === `${P}/status`) { vanOnline = msg === 'online'; link(); return; }
         const t = topic.slice(P.length + 1).split('/');      // domain, object_id, ...rest
-        // History summaries, retained: <prefix>/history/<key>/<range>, the same JSON as GET /history.
+        // History summaries, retained: <prefix>/history/<key>/<range>, the same JSON as GET /history. The full 24 h
+        // comes every 6 h; <key>/recent (every hour) has the 24 h points since 1 h before the last full one.
         if (t[0] === 'history' && t.length === 3) {
           try { HIST[`${t[1]}/${t[2]}`] = JSON.parse(msg); } catch (_) { return; }
-          if (hOpen && hOpen.k === t[1] && hOpen.r === t[2]) drawHist();
+          if (hOpen && hOpen.k === t[1] && (hOpen.r === t[2] || (t[2] === 'recent' && hOpen.r === '24h'))) {
+            hOpen.data = T.historyNow(hOpen.k, hOpen.r); hOpen.state = hOpen.data ? 'ok' : 'wait'; drawHist();
+          }
           return;
         }
         const id = byOid[`${t[0]}/${t[1]}`];
         if (!id) return;
         const rest = t.slice(2).join('/');
-        if (t[0] === 'light' && rest === 'state') {
+        if (id.startsWith('text_sensor/') && rest === 'state') {
+          update(id, { value: msg, state: msg });
+        } else if (t[0] === 'light' && rest === 'state') {
           try { const j = JSON.parse(msg); update(id, { state: j.state, brightness: j.brightness }); } catch (_) {}
         } else if ((t[0] === 'sensor' || t[0] === 'number') && rest === 'state') {
           update(id, { value: parseFloat(msg) });
         } else if (t[0] === 'binary_sensor' && rest === 'state') {
           update(id, { value: msg === 'ON' });
-        } else if (t[0] === 'text_sensor' && rest === 'state') {
-          update(id, { value: msg, state: msg });
         } else if (t[0] === 'climate') {
           if (rest === 'mode/state') update(id, { mode: msg.toUpperCase() });
           else if (rest === 'current_temperature/state') update(id, { current_temperature: parseFloat(msg) });
@@ -263,8 +280,10 @@ function mqttTransport(cfg) {
     light: (name, onOff, b) => pub(`light/${oid(name)}/command`, JSON.stringify(onOff ? (b ? { state: 'ON', brightness: b } : { state: 'ON' }) : { state: 'OFF' })),
     toggle: (name) => pub(`light/${oid(name)}/command`, JSON.stringify({ state: on('light/' + name) ? 'OFF' : 'ON' })),
     dump: (open) => pub('switch/grey_dump/command', open ? 'ON' : 'OFF'),
+    prime: () => {},   // no command topic away (the button is hidden there)
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
-    history: async (k, r) => HIST[`${k}/${r}`] || null,
+    history: async (k, r) => histAway(k, r),
+    historyNow: (k, r) => histAway(k, r),
   };
 }
 
@@ -361,7 +380,9 @@ function render() {
   // Fuel: "Fuel level (estimated)" is the real reading while fresh, else the last reading less the heater fuel
   // since it ("Fuel level estimated" true). Older main unit builds have only "Fuel level".
   const fEst = num('sensor/Fuel level (estimated)'), isEst = bon('binary_sensor/Fuel level estimated');
-  const fuel = isNaN(fEst) ? num('sensor/Fuel level') : fEst, sv = num('sensor/Starter battery'), seen = num('sensor/Vehicle data time');
+  const fuel = isNaN(fEst) ? num('sensor/Fuel level') : fEst, sv = num('sensor/Starter battery');
+  // Vehicle data time: UTC, ISO 8601 text ("2026-12-22T17:09:32Z").
+  const seen = Date.parse((S['text_sensor/Vehicle data time'] || {}).value || '') / 1000;
   $('#fuel').textContent = fmt(fuel) + '%';
   $('#fuelLbl').textContent = isEst ? 'Fuel, est.' : 'Fuel';
   $('#fuelLbl').title = isEst ? 'Estimated: last reading less the heater fuel since it' : '';
@@ -379,7 +400,9 @@ function render() {
   $('#runBanner').textContent = `Heater: run it 15 min (last run ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'} ago).`;
   $('#fuelBar').style.width = (isNaN(fuel) ? 0 : Math.max(0, Math.min(100, fuel))) + '%';
   $('#start').textContent = fmt(sv, 1) + ' V';
-  $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - (1577836800 + seen * 60));
+  $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - seen);
+  const odo = num('sensor/Odometer');
+  $('#odo').textContent = isNaN(odo) ? '-- mi' : Math.round(odo).toLocaleString('en-US') + ' mi';
 
   // Plumbing
   for (const [n, id] of [['fr', 'sensor/Fresh tank'], ['gr', 'sensor/Grey tank']]) {
@@ -407,18 +430,30 @@ function render() {
 
   // Environment
   const h = S['climate/Heater'] || {};
-  const heating = h.mode && h.mode !== 'OFF';
+  const heating = heaterOn();
   const ct = fnum(h.current_temperature), tt = fnum(h.target_temperature);
   $('#cab').textContent = isNaN(ct) ? '--°F' : Math.round(cToF(ct)) + '°F';
   $('#sp').textContent = isNaN(tt) ? '--°F' : Math.round(cToF(tt)) + '°F';
-  const outT = num('sensor/Hourly 1 temperature');
+  const outT = outsideF();
   $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
   if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
   // Status line as on the screens: Heating while the burner runs, Idle when on but not heating.
+  // Heater fault (main unit "Heater fault"): "Fault: ..." after a failed start (red), "Last fault: ..." for a code
+  // the heater still holds with no failed start (amber), "No fault", or empty with no heater status.
+  const hf = (S['text_sensor/Heater fault'] || {}).value || '';
+  const fNow = /^Fault|locked out/.test(hf), fOld = /^Last fault/.test(hf);
   $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel')
-      : due ? 'Run 15 min' : '')
-    : h.action === 'HEATING' ? 'Heating' : h.action ? 'Idle' : '';
-  $('#heatSt').style.color = !heating && lowLock ? 'var(--red)' : '';
+      : fNow ? (/locked out/.test(hf) ? hf : `${hf}. Prime fuel, then start`)
+      : fOld ? hf : due ? 'Run 15 min' : '')
+    : h.action === 'HEATING' || /^(Normal|Cleaning)$/.test((S['text_sensor/Heater state'] || {}).value) ? 'Heating' : h.action ? 'Idle' : '';
+  $('#heatSt').style.color = heating ? '' : lowLock || fNow ? 'var(--red)' : fOld ? 'var(--amber)' : '';
+  // Fuel prime: in the van only (the away page has no command topic for it), while the heater is off.
+  // First tap arms for 4 s, the second sends. The heater pumps for 30 s, then the main unit stops it.
+  const bP = $('#bPrime'), priming = primeUntil > Date.now();
+  bP.hidden = !!AWAY || (heating && !priming);
+  bP.className = primeArmed ? 'zone on' : 'zone ghost';
+  bP.disabled = priming;
+  bP.textContent = priming ? `Priming fuel, ${Math.ceil((primeUntil - Date.now()) / 1000)} s` : primeArmed ? 'Tap again to prime fuel for 30 s' : 'Prime fuel';
   $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
   // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
@@ -496,6 +531,19 @@ async function placeName(la, lo) {
 // ---- History sheet. Tap a value with the graph mark to open it. Data: T.history (GET /history in the van,
 // retained MQTT summaries away). JSON: {s: first bucket start, d: bucket seconds, v: [average], lo, hi}, null = no data.
 const HIST = {};                  // away: summaries by "key/range"
+// Away 24 h graph: the full 24 h message with the newer points of the recent message laid over it, the window moved
+// on to the end of the recent message. Either one alone also works.
+function histAway(k, r) {
+  const base = HIST[`${k}/${r}`] || null, rec = r === '24h' ? HIST[`${k}/recent`] : null;
+  if (!rec || !rec.v || (base && base.d !== rec.d)) return base;
+  const d = rec.d, n = base ? base.v.length : Math.round(86400 / d);
+  const end = Math.max(base ? base.s + base.v.length * d : 0, rec.s + rec.v.length * d), s = end - n * d;
+  const v = new Array(n).fill(null);
+  for (const src of base ? [base, rec] : [rec]) {
+    src.v.forEach((x, i) => { const j = Math.round((src.s + i * d - s) / d); if (x != null && j >= 0 && j < n) v[j] = x; });
+  }
+  return Object.assign({}, base || rec, { s, d, v, t: Math.max(base ? base.t : 0, rec.t) });
+}
 let hOpen = null;                 // {k, r} while the sheet is open
 let hSeq = 0;
 const hFmt = (v, k) => (v == null || isNaN(v) ? '--' : Math.round(v) + (HKEYS[k][1] === 'W' ? ' W' : HKEYS[k][1]));
@@ -630,9 +678,10 @@ function ago(s) {
 }
 
 let heatTap = false, heatTapTimer = 0;
+let primeArmed = false, primeTimer = 0, primeUntil = 0;
 let dragging = false, armed = false, armTimer = 0, leftSeen = NaN, leftAt = 0, lastMin = -1;
 // Dump countdown each second; clock and "read ... ago" each minute.
-setInterval(() => { const m = Math.floor(Date.now() / 60000); if (leftAt || m !== lastMin) { lastMin = m; schedule(); } }, 1000);
+setInterval(() => { const m = Math.floor(Date.now() / 60000); if (leftAt || primeUntil > Date.now() - 1500 || m !== lastMin) { lastMin = m; schedule(); } }, 1000);
 function wire() {
   const lvl = $('#lvl');
   lvl.addEventListener('input', () => { dragging = true; render(); });
@@ -650,7 +699,7 @@ function wire() {
   // Low fuel lock: the main unit drops the first Heat request and takes a second one within 10 s. The page sends
   // each tap and shows the hint for 10 s after the first.
   $('#bHeat').onclick = () => {
-    const h = S['climate/Heater'] || {}, isOn = h.mode && h.mode !== 'OFF';
+    const isOn = heaterOn();
     if (!isOn && bon('binary_sensor/Heater low fuel lock')) {
       heatTap = !heatTap; clearTimeout(heatTapTimer);
       if (heatTap) heatTapTimer = setTimeout(() => { heatTap = false; render(); }, 10000);
@@ -667,6 +716,11 @@ function wire() {
     armed = false; clearTimeout(armTimer); T.dump(true); render();
   };
   if (AWAY) { $('#bSignOut').hidden = false; $('#bSignOut').onclick = () => signOut(); }
+  $('#bPrime').onclick = () => {
+    if (primeUntil > Date.now()) return;
+    if (!primeArmed) { primeArmed = true; clearTimeout(primeTimer); primeTimer = setTimeout(() => { primeArmed = false; render(); }, 4000); render(); return; }
+    primeArmed = false; clearTimeout(primeTimer); primeUntil = Date.now() + 30000; T.prime(); render();
+  };
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
   window.addEventListener('hashchange', show);
