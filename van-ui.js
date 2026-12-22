@@ -105,10 +105,14 @@ function shell() {
       </div>
       <div class="grid5" id="fc"></div>
       <div class="card"><div class="caps">Next 24 hours</div><div class="hours" id="fh"></div></div>
-      <a class="card map" id="map" target="_blank" rel="noopener" hidden>
-        <div class="row" style="align-items:center"><div class="caps">Where Vincent is</div><div class="sub" id="mapLbl"></div></div>
-        <div class="mapbox"><iframe id="mapFrame" title="Map of Vincent's location" loading="lazy" referrerpolicy="no-referrer" tabindex="-1"></iframe></div>
-      </a>
+      <div class="card map" id="map" hidden>
+        <div class="row" style="align-items:center">
+          <div><div class="caps">Where Vincent is</div><div class="place" id="mapPlace"></div></div>
+          <a class="glink" id="mapNav" target="_blank" rel="noopener" aria-label="Directions in Google Maps" title="Directions in Google Maps">G</a>
+        </div>
+        <a class="mapbox" id="mapOpen" target="_blank" rel="noopener" aria-label="Open the map"><iframe id="mapFrame" title="Map of Vincent's location" loading="lazy" referrerpolicy="no-referrer" tabindex="-1"></iframe></a>
+        <div class="sub" id="mapLbl"></div>
+      </div>
       <div class="sub" id="loc"></div>
       <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
     </section>
@@ -379,10 +383,28 @@ function render() {
       map.dataset.at = key;
       const dx = 0.03, dy = 0.018;
       $('#mapFrame').src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - dx},${la - dy},${lo + dx},${la + dy}&layer=mapnik&marker=${la},${lo}`;
-      map.href = `https://www.google.com/maps/search/?api=1&query=${la},${lo}`;
+      $('#mapOpen').href = `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=14/${la}/${lo}`;
+      $('#mapNav').href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}`;
       $('#mapLbl').textContent = `${la.toFixed(4)}, ${lo.toFixed(4)}`;
+      placeName(la, lo).then((n) => { if (map.dataset.at === key) $('#mapPlace').textContent = n; });
     }
   }
+}
+
+// Town or city for a location: OpenStreetMap Nominatim reverse lookup (free, no key). One lookup per spot,
+// kept on this phone, so the 1 request a second limit is never near.
+async function placeName(la, lo) {
+  const k = `place:${la.toFixed(3)},${lo.toFixed(3)}`;
+  try { const c = localStorage.getItem(k); if (c) return c; } catch (_) {}
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&lat=${la}&lon=${lo}`);
+    const a = (await r.json()).address || {};
+    const town = a.city || a.town || a.village || a.hamlet;
+    const st = (a['ISO3166-2-lvl4'] || '').split('-')[1] || a.state || '';
+    const n = town ? `${town}${st ? ', ' + st : ''}` : a.county ? `Near ${a.county}${st ? ', ' + st : ''}` : (a.state || '');
+    try { localStorage.setItem(k, n); } catch (_) {}
+    return n;
+  } catch (_) { return ''; }
 }
 
 // "Read 5 min ago" for the WiCAN values.

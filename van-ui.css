@@ -62,6 +62,7 @@ nav a[aria-current=page]{background:#1c2321;color:#f2f4f3}
 nav svg{width:22px;height:22px}
 /* Phones under 420 px: the header holds the title, clock, battery and the link dot. Cabin temperature is on the Environment page. */
 @media (max-width:420px){#htemp{display:none}header .meta{gap:10px}}
-.card.map{text-decoration:none;color:inherit}
-.mapbox{position:relative;height:150px;border-radius:12px;overflow:hidden;background:var(--btn)}
+.map .place{font:600 18px var(--num);margin-top:2px}
+.glink{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--btn);border:1px solid var(--btnline);color:var(--amber);font:700 20px var(--num);text-decoration:none}
+.mapbox{display:block;position:relative;height:150px;border-radius:12px;overflow:hidden;background:var(--btn)}
 .mapbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;filter:invert(.92) hue-rotate(180deg) saturate(.6) brightness(.95)}
