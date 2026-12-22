@@ -47,7 +47,7 @@ const HKEYS = {
   solar: ['Solar', 'W', 0, () => num('sensor/Solar')],
   alt: ['Alternator', 'W', 0, () => num('sensor/Alternator')],
   cabin: ['Cabin', '°F', 0, () => { const c = fnum((S['climate/Heater'] || {}).current_temperature); return isNaN(c) ? NaN : cToF(c); }],
-  outside: ['Outside (forecast)', '°F', 0, () => num('sensor/Hourly 1 temperature')],
+  outside: ['Outside', '°F', 0, () => num('sensor/Hourly 1 temperature')],
   fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
   grey: ['Grey tank', '%', 0, () => num('sensor/Grey tank'), [0, 100]],
 };
@@ -116,7 +116,7 @@ function shell() {
       <div class="card">
         <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub" id="heatSt">heater sensor</div></div>
           <button id="bHeat" style="padding:0 22px;border-radius:28px">Off</button></div>
-        <div class="tap outrow" data-h="outside" role="button" tabindex="0" aria-label="Outside temperature history, from the forecast"><span class="caps ic">Outside${HINT}</span><b id="outT">--°F</b><span class="sub">forecast, no sensor</span></div>
+        <div class="tap outrow" data-h="outside" role="button" tabindex="0" aria-label="Outside temperature history"><span class="caps ic">Outside${HINT}</span><b id="outT">--°F</b></div>
         <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
           <button id="bUp" aria-label="Raise set point">+</button></div>
@@ -415,9 +415,9 @@ function render() {
   $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
   if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
   // Status line as on the screens: Heating while the burner runs, Idle when on but not heating.
-  $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel, heater sensor')
-      : due ? 'Run 15 min, heater sensor' : 'heater sensor')
-    : h.action === 'HEATING' ? 'Heating, heater sensor' : h.action ? 'Idle, heater sensor' : 'heater sensor';
+  $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel')
+      : due ? 'Run 15 min' : '')
+    : h.action === 'HEATING' ? 'Heating' : h.action ? 'Idle' : '';
   $('#heatSt').style.color = !heating && lowLock ? 'var(--red)' : '';
   $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
@@ -565,7 +565,7 @@ function drawHist() {
     const on = b.dataset.r === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   });
   const label = HRANGES.find((x) => x[0] === r)[1].replace(' ', '\u00a0');
-  $('#hSub').textContent = `Last ${label}${k === 'outside' ? ', from the forecast' : ''}`;
+  $('#hSub').textContent = `Last ${label}`;
   $('#hNow').textContent = hFmt(live(), k);
   const W = 340, H = 196, X0 = 36, X1 = 332, Y0 = 12, Y1 = 158;
   const v = (data && data.v) || [], lo = (data && data.lo) || v, hi = (data && data.hi) || v;
