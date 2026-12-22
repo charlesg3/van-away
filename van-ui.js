@@ -24,6 +24,8 @@ const ICON = {
   floor: '<path d="M3 20h18M5 16h14M8 12h8"/>',
   awning: '<path d="M3 6h18l-2 5H5zM5 11v9M19 11v9"/>',
   valve: '<path d="M4 12h16M12 12V5M8 5h8M6 9v6M18 9v6"/>',
+  graph: '<path d="M3 17l5-5 4 4 8-8M15 8h5v5"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 // Battery outline filled to the state of charge. A bolt shows while charging.
 function battery(soc, charging) {
@@ -36,6 +38,19 @@ function battery(soc, charging) {
 }
 const svg = (k, color) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="${color || 'currentColor'}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+
+// History graphs (main unit component van_history). Key, name, unit, decimals, live value from the page state.
+const HINT = `<svg class="hint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON.graph}</svg>`;
+const HRANGES = [['24h', '24 h'], ['7d', '7 d'], ['30d', '30 d'], ['1y', '1 y']];
+const HKEYS = {
+  soc: ['Battery', '%', 0, () => num('sensor/Battery'), [0, 100]],
+  solar: ['Solar', 'W', 0, () => num('sensor/Solar')],
+  alt: ['Alternator', 'W', 0, () => num('sensor/Alternator')],
+  cabin: ['Cabin', '°F', 0, () => { const c = fnum((S['climate/Heater'] || {}).current_temperature); return isNaN(c) ? NaN : cToF(c); }],
+  outside: ['Outside (forecast)', '°F', 0, () => num('sensor/Hourly 1 temperature')],
+  fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
+  grey: ['Grey tank', '%', 0, () => num('sensor/Grey tank'), [0, 100]],
+};
 
 const PAGES = [
   ['light', 'Lighting', 'light'], ['energy', 'Energy', 'energy'],
@@ -57,6 +72,8 @@ function shell() {
   root.innerHTML = `
   <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lighting</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
   <div id="banner" class="banner" hidden></div>
+  <div id="fuelBanner" class="banner warn" role="status" hidden></div>
+  <div id="runBanner" class="banner warn" role="status" hidden></div>
   <main>
     <section id="p-light">
       <div class="card">
@@ -68,28 +85,28 @@ function shell() {
       <div class="grid3"><button id="bFloor" class="zone">${svg('floor')}Floor</button><button id="bAwn" class="zone">${svg('awning')}Awning</button><button id="bOff" class="ghost">All off</button></div>
     </section>
     <section id="p-energy" hidden>
-      <div class="card">
-        <div class="row"><div><div class="caps ic">${svg('energy')}Battery, ${BANK_AH} Ah, 24 V</div><div id="chg" style="color:var(--teal);font-weight:600">--</div></div>
+      <div class="card tap" data-h="soc" role="button" tabindex="0" aria-label="Battery history">
+        <div class="row"><div><div class="caps ic">${svg('energy')}Battery, ${BANK_AH} Ah, 24 V${HINT}</div><div id="chg" style="color:var(--teal);font-weight:600">--</div></div>
           <div id="soc" class="big">--%</div></div>
         <div class="bar"><i id="socBar"></i></div>
         <div class="row" style="align-items:center"><div id="ttl" style="color:var(--soft)"></div><div id="bank" class="sub" style="text-align:right"></div></div>
       </div>
       <div class="grid3">
-        <div class="card"><div class="sub ic">${svg('sun', 'var(--amber)')}Solar</div><div id="sol" class="mid" style="color:var(--amber)">-- W</div><div class="sub">MPPT</div></div>
-        <div class="card"><div class="sub ic">${svg('van')}Alternator</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
+        <div class="card tap" data-h="solar" role="button" tabindex="0" aria-label="Solar history"><div class="sub ic">${svg('sun', 'var(--amber)')}Solar${HINT}</div><div id="sol" class="mid" style="color:var(--amber)">-- W</div><div class="sub">MPPT</div></div>
+        <div class="card tap" data-h="alt" role="button" tabindex="0" aria-label="Alternator history"><div class="sub ic">${svg('van')}Alternator${HINT}</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
         <div class="card"><div class="sub ic">${svg('plug')}Loads</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
       <div class="card">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Vincent's engine (WiCAN)</div><div id="vehAge" class="sub" style="text-align:right">--</div></div>
-        <div class="grid2"><div><div class="sub">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Vincent's engine (WiCAN)</div><div style="text-align:right"><div id="eng" class="state" style="justify-content:flex-end">--</div><div id="vehAge" class="sub">--</div></div></div>
+        <div class="grid2"><div><div class="sub" id="fuelLbl">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
           <div><div class="sub">Starter battery</div><div id="start" class="mid">-- V</div></div></div>
         <div class="bar"><i id="fuelBar" style="background:var(--amber)"></i></div>
       </div>
     </section>
     <section id="p-water" hidden>
       <div class="grid2">
-        <div class="card tank"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh</div><div id="fr" class="mid">--%</div></div></div>
-        <div class="card tank"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey</div><div id="gr" class="mid">--%</div></div></div>
+        <div class="card tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
+        <div class="card tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps ic">${svg('valve')}Grey dump valve</div><div id="dump" class="state">--</div></div>
         <button id="bDump"></button>
@@ -97,8 +114,9 @@ function shell() {
     </section>
     <section id="p-env" hidden>
       <div class="card">
-        <div class="row" style="align-items:center"><div><div class="caps ic">${svg('env')}Cabin</div><div id="cab" class="big">--°F</div><div class="sub" id="heatSt">heater sensor</div></div>
+        <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub" id="heatSt">heater sensor</div></div>
           <button id="bHeat" style="padding:0 22px;border-radius:28px">Off</button></div>
+        <div class="tap outrow" data-h="outside" role="button" tabindex="0" aria-label="Outside temperature history, from the forecast"><span class="caps ic">Outside${HINT}</span><b id="outT">--°F</b><span class="sub">forecast, no sensor</span></div>
         <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
           <button id="bUp" aria-label="Raise set point">+</button></div>
@@ -117,7 +135,15 @@ function shell() {
       <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
     </section>
   </main>
-  <nav aria-label="Pages"><div class="in">${PAGES.map(([id, name, ic]) => `<a href="#${id}" data-p="${id}">${svg(ic)}${name}</a>`).join('')}</div></nav>`;
+  <nav aria-label="Pages"><div class="in">${PAGES.map(([id, name, ic]) => `<a href="#${id}" data-p="${id}">${svg(ic)}${name}</a>`).join('')}</div></nav>
+  <div id="sheet" class="sheet" hidden><div class="scrim" id="hScrim"></div>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="hTitle">
+      <div class="row" style="align-items:center"><div><div class="caps" id="hSub">History</div><h2 id="hTitle">--</h2></div>
+        <button id="hClose" class="ghost icon" aria-label="Close">${svg('close')}</button></div>
+      <div class="hstats"><div><div class="sub">Now</div><b id="hNow">--</b></div><div><div class="sub">Low</div><b id="hMin">--</b></div><div><div class="sub">High</div><b id="hMax">--</b></div></div>
+      <div class="hbox"><svg id="hGraph" class="hgraph" viewBox="0 0 340 196" role="img" aria-label="History graph"></svg><div id="hMsg" class="hmsg" hidden></div></div>
+      <div class="seg" role="group" aria-label="Range">${HRANGES.map(([r, l]) => `<button data-r="${r}">${l}</button>`).join('')}</div>
+    </div></div>`;
   document.body.prepend(root);
 }
 
@@ -137,6 +163,7 @@ function show() {
 const fnum = (v) => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && isFinite(n) ? n : NaN; };
 const num = (id) => fnum(S[id] && S[id].value);
 const on = (id) => !!S[id] && S[id].state === 'ON';
+const bon = (id) => !!S[id] && S[id].value === true;   // binary sensor
 const bri = (id) => (S[id] && typeof S[id].brightness === 'number' ? S[id].brightness : 0);
 const fmt = (v, d = 0) => (isNaN(v) ? '--' : v.toFixed(d));
 const cToF = (c) => c * 1.8 + 32;
@@ -161,6 +188,13 @@ function localTransport() {
     toggle: (name) => L(name, 'toggle'),
     dump: (open) => post(`/switch/Grey%20dump/${open ? 'turn_on' : 'turn_off'}`),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
+    // GET /history on the main unit. null when it does not answer.
+    history: async (k, r) => {
+      try {
+        const res = await fetch(`/history?k=${k}&range=${r}`, { cache: 'no-store' });
+        return res.ok ? await res.json() : null;
+      } catch (_) { return null; }
+    },
   };
 }
 
@@ -170,11 +204,12 @@ const NAMES = {
   light: ['Roof white', 'Roof red', 'Floor', 'Awning'],
   sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator',
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
-    'Fuel level', 'Starter battery', 'Vehicle data time',
+    'Fuel level', 'Starter battery', 'Vehicle data time', 'Fuel level (estimated)', 'Heater days since run',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
-  binary_sensor: ['Grey dump open'],
+  binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due'],
+  text_sensor: ['Heater low fuel stop'],
   number: ['Van latitude', 'Van longitude', 'Dump time'],
   climate: ['Heater'],
 };
@@ -200,6 +235,12 @@ function mqttTransport(cfg) {
         const msg = buf.toString();
         if (topic === `${P}/status`) { vanOnline = msg === 'online'; link(); return; }
         const t = topic.slice(P.length + 1).split('/');      // domain, object_id, ...rest
+        // History summaries, retained: <prefix>/history/<key>/<range>, the same JSON as GET /history.
+        if (t[0] === 'history' && t.length === 3) {
+          try { HIST[`${t[1]}/${t[2]}`] = JSON.parse(msg); } catch (_) { return; }
+          if (hOpen && hOpen.k === t[1] && hOpen.r === t[2]) drawHist();
+          return;
+        }
         const id = byOid[`${t[0]}/${t[1]}`];
         if (!id) return;
         const rest = t.slice(2).join('/');
@@ -209,6 +250,8 @@ function mqttTransport(cfg) {
           update(id, { value: parseFloat(msg) });
         } else if (t[0] === 'binary_sensor' && rest === 'state') {
           update(id, { value: msg === 'ON' });
+        } else if (t[0] === 'text_sensor' && rest === 'state') {
+          update(id, { value: msg, state: msg });
         } else if (t[0] === 'climate') {
           if (rest === 'mode/state') update(id, { mode: msg.toUpperCase() });
           else if (rest === 'current_temperature/state') update(id, { current_temperature: parseFloat(msg) });
@@ -221,6 +264,7 @@ function mqttTransport(cfg) {
     toggle: (name) => pub(`light/${oid(name)}/command`, JSON.stringify({ state: on('light/' + name) ? 'OFF' : 'ON' })),
     dump: (open) => pub('switch/grey_dump/command', open ? 'ON' : 'OFF'),
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
+    history: async (k, r) => HIST[`${k}/${r}`] || null,
   };
 }
 
@@ -314,8 +358,25 @@ function render() {
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
-  const fuel = num('sensor/Fuel level'), sv = num('sensor/Starter battery'), seen = num('sensor/Vehicle data time');
+  // Fuel: "Fuel level (estimated)" is the real reading while fresh, else the last reading less the heater fuel
+  // since it ("Fuel level estimated" true). Older main unit builds have only "Fuel level".
+  const fEst = num('sensor/Fuel level (estimated)'), isEst = bon('binary_sensor/Fuel level estimated');
+  const fuel = isNaN(fEst) ? num('sensor/Fuel level') : fEst, sv = num('sensor/Starter battery'), seen = num('sensor/Vehicle data time');
   $('#fuel').textContent = fmt(fuel) + '%';
+  $('#fuelLbl').textContent = isEst ? 'Fuel, est.' : 'Fuel';
+  $('#fuelLbl').title = isEst ? 'Estimated: last reading less the heater fuel since it' : '';
+  const eng = S['binary_sensor/Engine running'];
+  const run = !!eng && eng.value === true;
+  $('#eng').innerHTML = eng ? `<span class="dot ${run ? 'ok' : ''}"></span>${run ? 'Running' : 'Off'}` : '--';
+  $('#eng').style.color = run ? 'var(--teal)' : 'var(--soft)';
+  // Low fuel stop (main unit guard) and the monthly heater run reminder.
+  const stopTxt = (S['text_sensor/Heater low fuel stop'] || {}).value || '';
+  const lowLock = bon('binary_sensor/Heater low fuel lock');
+  $('#fuelBanner').hidden = !stopTxt && !lowLock;
+  $('#fuelBanner').textContent = (stopTxt ? stopTxt + '.' : 'Low fuel, engine off.') + ' To start the heater anyway, tap Heat twice within 10 s.';
+  const due = bon('binary_sensor/Heater run due'), rd = num('sensor/Heater days since run');
+  $('#runBanner').hidden = !due;
+  $('#runBanner').textContent = `Heater: run it 15 min (last run ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'} ago).`;
   $('#fuelBar').style.width = (isNaN(fuel) ? 0 : Math.max(0, Math.min(100, fuel))) + '%';
   $('#start').textContent = fmt(sv, 1) + ' V';
   $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - (1577836800 + seen * 60));
@@ -350,8 +411,14 @@ function render() {
   const ct = fnum(h.current_temperature), tt = fnum(h.target_temperature);
   $('#cab').textContent = isNaN(ct) ? '--°F' : Math.round(cToF(ct)) + '°F';
   $('#sp').textContent = isNaN(tt) ? '--°F' : Math.round(cToF(tt)) + '°F';
+  const outT = num('sensor/Hourly 1 temperature');
+  $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
+  if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
   // Status line as on the screens: Heating while the burner runs, Idle when on but not heating.
-  $('#heatSt').textContent = !heating ? 'heater sensor' : h.action === 'HEATING' ? 'Heating, heater sensor' : h.action ? 'Idle, heater sensor' : 'heater sensor';
+  $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel, heater sensor')
+      : due ? 'Run 15 min, heater sensor' : 'heater sensor')
+    : h.action === 'HEATING' ? 'Heating, heater sensor' : h.action ? 'Idle, heater sensor' : 'heater sensor';
+  $('#heatSt').style.color = !heating && lowLock ? 'var(--red)' : '';
   $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
   // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
@@ -426,6 +493,133 @@ async function placeName(la, lo) {
   } catch (_) { return ''; }
 }
 
+// ---- History sheet. Tap a value with the graph mark to open it. Data: T.history (GET /history in the van,
+// retained MQTT summaries away). JSON: {s: first bucket start, d: bucket seconds, v: [average], lo, hi}, null = no data.
+const HIST = {};                  // away: summaries by "key/range"
+let hOpen = null;                 // {k, r} while the sheet is open
+let hSeq = 0;
+const hFmt = (v, k) => (v == null || isNaN(v) ? '--' : Math.round(v) + (HKEYS[k][1] === 'W' ? ' W' : HKEYS[k][1]));
+function openHist(k) {
+  if (!HKEYS[k]) return;
+  hOpen = { k, r: (hOpen && hOpen.r) || '24h', data: null, state: 'load' };
+  $('#hTitle').textContent = HKEYS[k][0];
+  $('#sheet').hidden = false;
+  document.body.style.overflow = 'hidden';
+  loadHist();
+  $('#hClose').focus();
+}
+function closeHist() {
+  hOpen = null;
+  $('#sheet').hidden = true;
+  document.body.style.overflow = '';
+}
+async function loadHist() {
+  if (!hOpen) return;
+  const my = ++hSeq, { k, r } = hOpen;
+  hOpen.state = 'load';
+  drawHist();
+  const d = await T.history(k, r);
+  if (!hOpen || my !== hSeq) return;
+  hOpen.data = d;
+  hOpen.state = d ? 'ok' : AWAY ? 'wait' : 'down';
+  drawHist();
+}
+// Van local time parts for a UTC epoch (the van's UTC offset when known, else this phone's zone).
+function vanTime(ts) {
+  const off = num('sensor/Van UTC offset');
+  if (isNaN(off)) { const d = new Date(ts * 1000); return { y: d.getFullYear(), mo: d.getMonth(), d: d.getDate(), h: d.getHours(), wd: d.getDay(), shift: -d.getTimezoneOffset() * 60 }; }
+  const d = new Date((ts + off * 60) * 1000);
+  return { y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), wd: d.getUTCDay(), shift: off * 60 };
+}
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Time ticks for the x axis: [epoch, label].
+function hTicks(r, t0, t1) {
+  const out = [], shift = vanTime(t1).shift;
+  const local0 = t0 + shift;
+  if (r === '24h' || r === '7d') {
+    const step = r === '24h' ? 6 * 3600 : 86400;
+    for (let l = Math.ceil(local0 / step) * step; l - shift <= t1; l += step) {
+      const t = l - shift, v = vanTime(t);
+      out.push([t, r === '24h' ? (v.h === 0 ? WD[v.wd] : `${v.h % 12 || 12}${v.h < 12 ? 'a' : 'p'}`) : WD[v.wd]]);
+    }
+  } else if (r === '30d') {
+    for (let l = Math.ceil(local0 / 86400) * 86400; l - shift <= t1; l += 7 * 86400) {
+      const v = vanTime(l - shift); out.push([l - shift, `${MON[v.mo]} ${v.d}`]);
+    }
+  } else {
+    const v0 = vanTime(t0);
+    for (let y = v0.y, m = v0.mo + 1; ; m++) {
+      if (m > 11) { m = 0; y++; }
+      const t = Date.UTC(y, m, 1) / 1000 - shift;
+      if (t > t1) break;
+      if (m % 2 === 0) out.push([t, m === 0 ? String(y) : MON[m]]);
+    }
+  }
+  return out;
+}
+function drawHist() {
+  if (!hOpen) return;
+  const { k, r, data, state } = hOpen;
+  const [, unit, , live, fixed] = HKEYS[k];
+  document.querySelectorAll('.seg button').forEach((b) => {
+    const on = b.dataset.r === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  });
+  const label = HRANGES.find((x) => x[0] === r)[1].replace(' ', '\u00a0');
+  $('#hSub').textContent = `Last ${label}${k === 'outside' ? ', from the forecast' : ''}`;
+  $('#hNow').textContent = hFmt(live(), k);
+  const W = 340, H = 196, X0 = 36, X1 = 332, Y0 = 12, Y1 = 158;
+  const v = (data && data.v) || [], lo = (data && data.lo) || v, hi = (data && data.hi) || v;
+  const vals = [...lo, ...hi, ...v].filter((x) => x != null);
+  const msg = $('#hMsg');
+  msg.hidden = !(state !== 'ok' || vals.length === 0);
+  msg.textContent = state === 'load' ? 'Loading…' : state === 'down' ? 'Main unit not reachable' : state === 'wait'
+    ? 'No history from Vincent yet. He sends it once an hour while online.' : 'No history yet';
+  $('#hMin').textContent = vals.length ? hFmt(Math.min(...lo.filter((x) => x != null)), k) : '--';
+  $('#hMax').textContent = vals.length ? hFmt(Math.max(...hi.filter((x) => x != null)), k) : '--';
+  if (!data || !vals.length) { $('#hGraph').innerHTML = ''; return; }
+  // Y scale: 0 to 100 for %, else the data range with a margin; watts start at 0.
+  let ymin, ymax;
+  if (fixed) [ymin, ymax] = fixed;
+  else {
+    ymin = Math.min(...vals); ymax = Math.max(...vals);
+    if (unit === 'W') ymin = Math.min(0, ymin);
+    const pad = Math.max((ymax - ymin) * 0.1, unit === 'W' ? 10 : 2);
+    ymax += pad; if (unit !== 'W' || ymin < 0) ymin -= pad;
+    const step = (ymax - ymin) / 2, p10 = Math.pow(10, Math.floor(Math.log10(step))), nice = [1, 2, 2.5, 5, 10].map((m) => m * p10).find((m) => m >= step);
+    ymin = Math.floor(ymin / nice) * nice; ymax = ymin + 2 * nice;
+    while (ymax < Math.max(...vals)) ymax += nice;
+  }
+  const n = v.length, t0 = data.s, t1 = data.s + n * data.d;
+  const xs = (t) => X0 + ((t - t0) / (t1 - t0)) * (X1 - X0);
+  const ys = (y) => Y1 - ((y - ymin) / (ymax - ymin)) * (Y1 - Y0);
+  let g = '';
+  for (let i = 0; i <= 2; i++) {
+    const yv = ymin + ((ymax - ymin) * i) / 2, y = ys(yv).toFixed(1);
+    g += `<line x1="${X0}" x2="${X1}" y1="${y}" y2="${y}" class="grid"/><text x="${X0 - 6}" y="${(+y + 4).toFixed(1)}" class="ya">${Math.round(yv)}${unit === '°F' ? '°' : ''}</text>`;
+  }
+  for (const [t, l] of hTicks(r, t0, t1)) {
+    const x = xs(t).toFixed(1);
+    g += `<line x1="${x}" x2="${x}" y1="${Y0}" y2="${Y1}" class="grid v"/><text x="${x}" y="${Y1 + 18}" class="gh">${l}</text>`;
+  }
+  // Runs of buckets with data: a band from low to high (when the range has them), then the average line.
+  const runs = [];
+  let cur = [];
+  v.forEach((y, i) => { if (y == null) { if (cur.length) runs.push(cur); cur = []; } else cur.push(i); });
+  if (cur.length) runs.push(cur);
+  const xc = (i) => xs(t0 + (i + 0.5) * data.d);
+  if (data.lo && data.hi) for (const run of runs) {
+    const top = run.map((i) => `${xc(i).toFixed(1)},${ys(hi[i]).toFixed(1)}`), bot = run.slice().reverse().map((i) => `${xc(i).toFixed(1)},${ys(lo[i]).toFixed(1)}`);
+    if (run.length === 1) continue;
+    g += `<polygon points="${top.concat(bot).join(' ')}" fill="var(--amber)" fill-opacity=".16"/>`;
+  }
+  for (const run of runs) {
+    if (run.length === 1) { g += `<circle cx="${xc(run[0]).toFixed(1)}" cy="${ys(v[run[0]]).toFixed(1)}" r="2.5" fill="var(--amber)"/>`; continue; }
+    g += `<polyline points="${run.map((i) => `${xc(i).toFixed(1)},${ys(v[i]).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--amber)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  $('#hGraph').innerHTML = g;
+  $('#hGraph').setAttribute('aria-label', `${HKEYS[k][0]} over the last ${label}, low ${$('#hMin').textContent}, high ${$('#hMax').textContent}`);
+}
+
 // "Read 5 min ago" for the WiCAN values.
 function ago(s) {
   if (!(s >= 0)) return 'Read now';
@@ -435,6 +629,7 @@ function ago(s) {
   return `Read ${Math.round(s / 86400)} days ago`;
 }
 
+let heatTap = false, heatTapTimer = 0;
 let dragging = false, armed = false, armTimer = 0, leftSeen = NaN, leftAt = 0, lastMin = -1;
 // Dump countdown each second; clock and "read ... ago" each minute.
 setInterval(() => { const m = Math.floor(Date.now() / 60000); if (leftAt || m !== lastMin) { lastMin = m; schedule(); } }, 1000);
@@ -452,7 +647,17 @@ function wire() {
   $('#bFloor').onclick = () => T.toggle('Floor');
   $('#bAwn').onclick = () => T.toggle('Awning');
   $('#bOff').onclick = () => ['Roof white', 'Roof red', 'Floor', 'Awning'].forEach((n) => T.light(n, false));
-  $('#bHeat').onclick = () => { const h = S['climate/Heater'] || {}; T.heater({ mode: h.mode && h.mode !== 'OFF' ? 'OFF' : 'HEAT' }); };
+  // Low fuel lock: the main unit drops the first Heat request and takes a second one within 10 s. The page sends
+  // each tap and shows the hint for 10 s after the first.
+  $('#bHeat').onclick = () => {
+    const h = S['climate/Heater'] || {}, isOn = h.mode && h.mode !== 'OFF';
+    if (!isOn && bon('binary_sensor/Heater low fuel lock')) {
+      heatTap = !heatTap; clearTimeout(heatTapTimer);
+      if (heatTap) heatTapTimer = setTimeout(() => { heatTap = false; render(); }, 10000);
+      render();
+    }
+    T.heater({ mode: isOn ? 'OFF' : 'HEAT' });
+  };
   const step = (d) => { const tt = fnum((S['climate/Heater'] || {}).target_temperature); if (isNaN(tt)) return;
     T.heater({ target: fToC(Math.round(cToF(tt)) + d) }); };
   $('#bDump').onclick = () => {
@@ -465,6 +670,14 @@ function wire() {
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
   window.addEventListener('hashchange', show);
+  document.querySelectorAll('[data-h]').forEach((el) => {
+    el.addEventListener('click', () => openHist(el.dataset.h));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHist(el.dataset.h); } });
+  });
+  $('#hClose').onclick = closeHist;
+  $('#hScrim').onclick = closeHist;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hOpen) closeHist(); });
+  document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { if (hOpen) { hOpen.r = b.dataset.r; loadHist(); } }; });
 }
 
 let pending = false;
