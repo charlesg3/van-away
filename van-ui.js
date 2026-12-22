@@ -103,8 +103,8 @@ function shell() {
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
           <button id="bUp" aria-label="Raise set point">+</button></div>
       </div>
-      <div class="grid5" id="fc"></div>
-      <div class="card"><div class="caps">Next 24 hours</div><div class="hours" id="fh"></div></div>
+      <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
+      <div class="card days" id="fc"></div>
       <div class="card map" id="map" hidden>
         <div class="row" style="align-items:center">
           <div><div class="caps">Where Vincent is</div><div class="place" id="mapPlace"></div></div>
@@ -362,16 +362,35 @@ function render() {
     const hi = num(`sensor/Forecast ${i + 1} high`), lo = num(`sensor/Forecast ${i + 1} low`), c = num(`sensor/Forecast ${i + 1} sky`);
     const pop = num(`sensor/Forecast ${i + 1} rain chance`);
     const [ic, col] = [['sun', 'var(--amber)'], ['cloud', '#9aa6a1'], ['rain', 'var(--blue)'], ['snow', 'var(--blue)']][isNaN(c) ? 1 : c] || ['cloud', '#9aa6a1'];
-    return `<div class="day"><div class="sub">${d}</div>${svg(ic, col)}<div><b>${fmt(hi)}°</b> <span class="sub">${fmt(lo)}°</span></div><div class="sub" style="color:var(--blue)">${fmt(pop)}%</div></div>`;
+    return `<div class="dayrow"><span class="dn">${d}</span><span class="di">${svg(ic, col)}</span><b>${fmt(hi)}°</b><b class="lo">${fmt(lo)}°</b><span class="dp">${fmt(pop)}%</span></div>`;
   }).join('');
   // Hourly: 8 slots 3 h apart from the current hour. Temperature at the slot's first hour, highest rain chance of its 3 hours.
   const fh = num('sensor/Hourly first hour');
-  $('#fh').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7].map((s) => {
-    const hr = isNaN(fh) ? NaN : (fh + s * 3) % 24;
-    const lbl = isNaN(hr) ? '--' : s === 0 ? 'Now' : `${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}`;
-    const t = num(`sensor/Hourly ${s + 1} temperature`), p = num(`sensor/Hourly ${s + 1} rain chance`);
-    return `<div><div class="sub">${lbl}</div><b>${fmt(t)}°</b><div class="sub" style="color:var(--blue)">${fmt(p)}%</div></div>`;
-  }).join('');
+  // Hourly graph as on the screens' forecast page: temperature line with the value above each point,
+  // rain chance as blue bars with the % above each bar (10% or more). 8 slots, 3 h apart.
+  {
+    const W = 320, cw = W / 8, T0 = 34, T1 = 58, B0 = 74, B1 = 122;
+    const ts = [], ps = [], hs = [];
+    for (let k = 0; k < 8; k++) {
+      ts.push(num(`sensor/Hourly ${k + 1} temperature`)); ps.push(num(`sensor/Hourly ${k + 1} rain chance`));
+      const hr = isNaN(fh) ? NaN : (fh + k * 3) % 24;
+      hs.push(k === 0 ? 'Now' : isNaN(hr) ? '--' : `${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}`);
+    }
+    const ok = ts.filter((t) => !isNaN(t)), tmin = Math.min(...ok), tmax = Math.max(...ok);
+    const ty = (t) => (tmax > tmin ? T1 - ((t - tmin) / (tmax - tmin)) * (T1 - T0) : (T0 + T1) / 2);
+    let g = '';
+    for (let k = 0; k < 8; k++) {
+      const x = cw * k + cw / 2, p = ps[k], v = isNaN(p) ? 0 : Math.max(0, Math.min(100, p));
+      const top = B1 - ((B1 - B0) * v) / 100;
+      if (v > 0) g += `<rect x="${x - 9}" y="${top}" width="18" height="${B1 - top}" rx="3" fill="var(--blue)" fill-opacity=".7"/>`;
+      if (v >= 10) g += `<text x="${x}" y="${top - 4}" class="gp">${Math.round(v)}%</text>`;
+      g += `<text x="${x}" y="${B1 + 18}" class="gh">${hs[k]}</text>`;
+    }
+    const pts = ts.map((t, k) => (isNaN(t) ? null : [cw * k + cw / 2, ty(t), t])).filter(Boolean);
+    if (pts.length >= 2) g += `<polyline points="${pts.map((p) => p[0] + ',' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--amber)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    for (const [x, y, t] of pts) g += `<circle cx="${x}" cy="${y.toFixed(1)}" r="3" fill="var(--amber)"/><text x="${x}" y="${(y - 9).toFixed(1)}" class="gt">${Math.round(t)}°</text>`;
+    $('#fh').innerHTML = `<svg class="hgraph" viewBox="0 0 ${W} 146" role="img" aria-label="Temperature and rain chance, next 24 hours">${g}</svg>`;
+  }
   const la = num('number/Van latitude'), lo = num('number/Van longitude');
   $('#loc').textContent = isNaN(la) ? 'No location yet. Run the "Van location" shortcut.' : `Forecast for ${la.toFixed(2)}, ${lo.toFixed(2)} (Open-Meteo)`;
   // Small OpenStreetMap view (no key, no login). Tap opens the full map app. Reload only when the spot moves.

@@ -66,3 +66,14 @@ nav svg{width:22px;height:22px}
 .glink{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--btn);border:1px solid var(--btnline);color:var(--amber);font:700 20px var(--num);text-decoration:none}
 .mapbox{display:block;position:relative;height:150px;border-radius:12px;overflow:hidden;background:var(--btn)}
 .mapbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;filter:invert(.92) hue-rotate(180deg) saturate(.6) brightness(.95)}
+.hgraph{width:100%;height:auto;display:block;overflow:visible}
+.hgraph text{text-anchor:middle;font-family:var(--num)}
+.hgraph .gt{font-size:15px;font-weight:600;fill:var(--text)}
+.hgraph .gp{font-size:11px;fill:var(--blue)}
+.hgraph .gh{font-size:11px;font-weight:600;letter-spacing:.06em;fill:var(--muted);text-transform:uppercase}
+.card.days{gap:0;padding-block:6px}
+.dayrow{display:grid;grid-template-columns:1fr 32px 56px 56px 52px;align-items:center;height:40px}
+.dayrow+.dayrow{border-top:1px solid var(--line)}
+.dayrow .di{display:grid;place-items:center}.dayrow .di svg{width:22px;height:22px}
+.dayrow b{font:600 20px var(--num);text-align:right}.dayrow b.lo{color:var(--muted)}
+.dayrow .dp{text-align:right;font-size:13px;color:var(--blue)}
