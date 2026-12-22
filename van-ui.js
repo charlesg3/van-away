@@ -50,12 +50,12 @@ function addViewport() {
   document.head.append(vp);
 }
 function shell() {
-  document.title = 'Van';
+  document.title = 'Vincent';
   addViewport();
   const root = document.createElement('div');
   root.id = 'van';
   root.innerHTML = `
-  <header><h1 id="title">Lighting</h1><div class="meta"><span id="clock" class="chip" title="Van local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
+  <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lighting</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
   <div id="banner" class="banner" hidden></div>
   <main>
     <section id="p-light">
@@ -80,7 +80,7 @@ function shell() {
         <div class="card"><div class="sub ic">${svg('plug')}Loads</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
       <div class="card">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Van, from the WiCAN</div><div id="vehAge" class="sub" style="text-align:right">--</div></div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Vincent's engine (WiCAN)</div><div id="vehAge" class="sub" style="text-align:right">--</div></div>
         <div class="grid2"><div><div class="sub">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
           <div><div class="sub">Starter battery</div><div id="start" class="mid">-- V</div></div></div>
         <div class="bar"><i id="fuelBar" style="background:var(--amber)"></i></div>
@@ -219,11 +219,11 @@ function mqttTransport(cfg) {
 function setLink(st) {
   const dot = $('#link');
   dot.className = 'dot ' + (st === 'ok' ? 'ok' : st === 'bad' ? 'bad' : '');
-  dot.title = st === 'ok' ? 'Connected' : st === 'off' ? 'Van offline' : 'Not connected';
+  dot.title = st === 'ok' ? 'Connected' : st === 'off' ? 'Vincent is offline' : 'Not connected';
   const b = $('#banner');
   if (!AWAY) { b.hidden = true; return; }
   b.hidden = st === 'ok';
-  b.textContent = st === 'off' ? 'Van offline. Values are the last ones it sent.' : 'Connecting to the broker…';
+  b.textContent = st === 'off' ? 'Vincent is offline. These are the last values he sent.' : 'Connecting to the broker…';
 }
 function update(id, d) { S[id] = Object.assign(S[id] || {}, d); schedule(); }
 
@@ -239,14 +239,14 @@ function signIn() {
   const why = decodeURIComponent((location.hash.match(/^#signin-(.*)$/) || [])[1] || '');
   const box = document.createElement('div');
   box.id = 'van';
-  box.innerHTML = `<header><h1>Van</h1></header><main>
+  box.innerHTML = `<header><div class="brand"><div class="name">Vincent</div><h1>Sign in</h1></div></header><main>
     <form class="card" id="login" autocomplete="on">
-      <div class="caps">Sign in to the van</div>
+      <div class="caps">Sign in to Vincent</div>
       ${why ? `<div style="color:var(--red)">${why}</div>` : ''}
       <label class="fld">User name<input name="username" autocomplete="username" required></label>
       <label class="fld">Password<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="on" type="submit">Sign in</button>
-      <div class="sub">Saved on this phone only. The broker address is ${(() => { try { return new URL(AWAY.url).hostname; } catch (_) { return AWAY.url; } })()}.</div>
+      <div class="sub" style="overflow-wrap:anywhere">Saved on this phone only. The broker address is ${(() => { try { return new URL(AWAY.url).hostname; } catch (_) { return AWAY.url; } })()}.</div>
     </form></main>`;
   document.body.prepend(box);
   $('#login').addEventListener('submit', (e) => {

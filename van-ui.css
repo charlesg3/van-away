@@ -12,6 +12,9 @@ esp-app{display:none}
 #van{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
 header{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 20px;flex-shrink:0}
 header h1{margin:0;font:600 28px var(--num);letter-spacing:.02em}
+header .brand{display:flex;flex-direction:column;justify-content:center;line-height:1.05}
+header .brand .name{font:700 12px var(--num);letter-spacing:.22em;text-transform:uppercase;color:var(--amber);margin-bottom:2px}
+header .brand h1{font-size:25px}
 header .meta{font-size:15px;color:var(--soft);display:flex;align-items:center;gap:14px}
 .chip{display:inline-flex;align-items:center;gap:6px;font:600 20px var(--num);font-variant-numeric:tabular-nums}
 .chip svg{width:20px;height:20px;color:var(--muted)}
