@@ -1,0 +1,422 @@
+// Van web page. One script, two transports:
+// - In the van: served from flash by ESPHome (js_include). State from /events, commands by POST.
+// - Away: loaded from the public page with window.VAN_AWAY set. State and commands over MQTT
+//   (mqtt.js, WebSocket over TLS) through the hosted broker.
+// Entity ids are "<domain>/<name>", matching the names in main-unit.yaml.
+const S = {};                       // latest state per entity id
+const $ = (q) => document.querySelector(q);
+const BANK_AH = 320;
+const BANK_KWH = 8.2;              // nominal, the same figure as the galley screen (bank_kwh)
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const ICON = {
+  light: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+  energy: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  water: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  env: '<path d="M14 14.76V4a2 2 0 0 0-4 0v10.76a4 4 0 1 0 4 0z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/>',
+  rain: '<path d="M7 15h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 6.5 4.3 4.3 0 0 0 7 15zM9 18l-1 3M13 18l-1 3M17 18l-1 3"/>',
+  snow: '<path d="M12 2v20M4 7l16 10M4 17 20 7"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/>',
+  van: '<path d="M2 16V8a2 2 0 0 1 2-2h11l5 5v5h-2M2 16h2M9 16h6M15 6v5h5"/><circle cx="6.5" cy="16.5" r="2"/><circle cx="17.5" cy="16.5" r="2"/>',
+  flame: '<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 0 2 1 3 2 3 0-3-1-6 .5-9z"/>',
+  floor: '<path d="M3 20h18M5 16h14M8 12h8"/>',
+  awning: '<path d="M3 6h18l-2 5H5zM5 11v9M19 11v9"/>',
+  valve: '<path d="M4 12h16M12 12V5M8 5h8M6 9v6M18 9v6"/>',
+};
+// Battery outline filled to the state of charge. A bolt shows while charging.
+function battery(soc, charging) {
+  const v = isNaN(soc) ? 0 : Math.max(0, Math.min(100, soc));
+  const col = isNaN(soc) ? 'var(--muted)' : v < 15 ? 'var(--red)' : v < 30 ? 'var(--amber)' : 'var(--teal)';
+  const w = (16 * v) / 100;
+  return `<svg class="batt" viewBox="0 0 26 14" aria-hidden="true"><rect x="1" y="1" width="21" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>`
+    + `<rect x="23.5" y="4.5" width="2" height="5" rx="1" fill="currentColor"/><rect x="3.5" y="3.5" width="${w}" height="7" rx="1.5" fill="${col}"/>`
+    + (charging ? `<path d="M12.5 2.5 9 7.5h3l-1 4 3.8-5.2h-3z" fill="#f2f4f3" stroke="var(--bg)" stroke-width=".6"/>` : '') + '</svg>';
+}
+const svg = (k, color) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="${color || 'currentColor'}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+
+const PAGES = [
+  ['light', 'Lighting', 'light'], ['energy', 'Energy', 'energy'],
+  ['water', 'Plumbing', 'water'], ['env', 'Environment', 'env'],
+];
+
+// ESPHome's index has no viewport tag. Without it phones render at desktop width.
+function addViewport() {
+  if (document.querySelector('meta[name=viewport]')) return;
+  const vp = document.createElement('meta');
+  vp.name = 'viewport'; vp.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+  document.head.append(vp);
+}
+function shell() {
+  document.title = 'Van';
+  addViewport();
+  const root = document.createElement('div');
+  root.id = 'van';
+  root.innerHTML = `
+  <header><h1 id="title">Lighting</h1><div class="meta"><span id="clock" class="chip" title="Van local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
+  <div id="banner" class="banner" hidden></div>
+  <main>
+    <section id="p-light">
+      <div class="card">
+        <div class="row"><div><div class="caps ic">${svg('light')}Roof</div><div id="modeLbl" style="color:var(--soft)">Warm white</div></div>
+          <div id="lvlLbl" class="big" style="color:var(--amber)">--%</div></div>
+        <input id="lvl" type="range" min="0" max="100" value="0" aria-label="Roof light brightness">
+        <div class="grid2 modes"><button id="bWhite">White</button><button id="bRed" class="red">Red</button></div>
+      </div>
+      <div class="grid3"><button id="bFloor" class="zone">${svg('floor')}Floor</button><button id="bAwn" class="zone">${svg('awning')}Awning</button><button id="bOff" class="ghost">All off</button></div>
+    </section>
+    <section id="p-energy" hidden>
+      <div class="card">
+        <div class="row"><div><div class="caps ic">${svg('energy')}Battery, ${BANK_AH} Ah, 24 V</div><div id="chg" style="color:var(--teal);font-weight:600">--</div></div>
+          <div id="soc" class="big">--%</div></div>
+        <div class="bar"><i id="socBar"></i></div>
+        <div class="row" style="align-items:center"><div id="ttl" style="color:var(--soft)"></div><div id="bank" class="sub" style="text-align:right"></div></div>
+      </div>
+      <div class="grid3">
+        <div class="card"><div class="sub ic">${svg('sun', 'var(--amber)')}Solar</div><div id="sol" class="mid" style="color:var(--amber)">-- W</div><div class="sub">MPPT</div></div>
+        <div class="card"><div class="sub ic">${svg('van')}Alternator</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
+        <div class="card"><div class="sub ic">${svg('plug')}Loads</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
+      </div>
+      <div class="card">
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Van, from the WiCAN</div><div id="vehAge" class="sub" style="text-align:right">--</div></div>
+        <div class="grid2"><div><div class="sub">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
+          <div><div class="sub">Starter battery</div><div id="start" class="mid">-- V</div></div></div>
+        <div class="bar"><i id="fuelBar" style="background:var(--amber)"></i></div>
+      </div>
+    </section>
+    <section id="p-water" hidden>
+      <div class="grid2">
+        <div class="card tank"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh</div><div id="fr" class="mid">--%</div></div></div>
+        <div class="card tank"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey</div><div id="gr" class="mid">--%</div></div></div>
+      </div>
+      <div class="card"><div class="row" style="align-items:center"><div class="caps ic">${svg('valve')}Grey dump valve</div><div id="dump" class="state">--</div></div>
+        <button id="bDump"></button>
+        <div class="sub" id="dumpNote"></div></div>
+    </section>
+    <section id="p-env" hidden>
+      <div class="card">
+        <div class="row" style="align-items:center"><div><div class="caps ic">${svg('env')}Cabin</div><div id="cab" class="big">--°F</div><div class="sub" id="heatSt">heater sensor</div></div>
+          <button id="bHeat" style="padding:0 22px;border-radius:28px">Off</button></div>
+        <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
+          <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
+          <button id="bUp" aria-label="Raise set point">+</button></div>
+      </div>
+      <div class="grid5" id="fc"></div>
+      <div class="card"><div class="caps">Next 24 hours</div><div class="hours" id="fh"></div></div>
+      <div class="sub" id="loc"></div>
+      <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
+    </section>
+  </main>
+  <nav aria-label="Pages"><div class="in">${PAGES.map(([id, name, ic]) => `<a href="#${id}" data-p="${id}">${svg(ic)}${name}</a>`).join('')}</div></nav>`;
+  document.body.prepend(root);
+}
+
+function show() {
+  const id = (location.hash || '#light').slice(1);
+  const page = PAGES.find((p) => p[0] === id) || PAGES[0];
+  for (const [p] of PAGES) $('#p-' + p).hidden = p !== page[0];
+  document.querySelectorAll('nav a').forEach((a) => {
+    if (a.dataset.p === page[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  $('#title').textContent = page[1];
+  render();
+}
+
+// ESPHome web_server v3 sends sensor values as numbers, but number values and climate temperatures as strings
+// ("120", "21.5", "NA"). MQTT payloads arrive as text too. fnum takes either.
+const fnum = (v) => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && isFinite(n) ? n : NaN; };
+const num = (id) => fnum(S[id] && S[id].value);
+const on = (id) => !!S[id] && S[id].state === 'ON';
+const bri = (id) => (S[id] && typeof S[id].brightness === 'number' ? S[id].brightness : 0);
+const fmt = (v, d = 0) => (isNaN(v) ? '--' : v.toFixed(d));
+const cToF = (c) => c * 1.8 + 32;
+const fToC = (f) => (f - 32) / 1.8;
+
+// ---- Transports. Each has start(), light(name, on, brightness), toggle(name), heater({mode} or {target}). ----
+const AWAY = window.VAN_AWAY || null;
+
+function localTransport() {
+  const post = (path) => fetch(path, { method: 'POST' }).catch(() => {});
+  const L = (name, action, q = '') => post(`/light/${encodeURIComponent(name)}/${action}${q}`);
+  return {
+    start() {
+      const es = new EventSource('/events');
+      es.addEventListener('open', () => setLink('ok'));
+      es.addEventListener('error', () => setLink('bad'));
+      es.addEventListener('state', (e) => {
+        try { const d = JSON.parse(e.data); if (d.id) update(d.id, d); } catch (_) {}
+      });
+    },
+    light: (name, onOff, b) => (onOff ? L(name, 'turn_on', b ? `?brightness=${b}` : '') : L(name, 'turn_off')),
+    toggle: (name) => L(name, 'toggle'),
+    dump: (open) => post(`/switch/Grey%20dump/${open ? 'turn_on' : 'turn_off'}`),
+    heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
+  };
+}
+
+// ESPHome MQTT topics: <prefix>/<domain>/<object_id>/state and .../command. object_id is the
+// name in snake case with anything outside [a-zA-Z0-9_-] replaced (esphome/helpers.py).
+const NAMES = {
+  light: ['Roof white', 'Roof red', 'Floor', 'Awning'],
+  sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator',
+    'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
+    'Fuel level', 'Starter battery', 'Vehicle data time',
+    ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
+    'Forecast day of week', 'Forecast night', 'Hourly first hour',
+    ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
+  binary_sensor: ['Grey dump open'],
+  number: ['Van latitude', 'Van longitude', 'Dump time'],
+  climate: ['Heater'],
+};
+const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
+
+function mqttTransport(cfg) {
+  const byOid = {};
+  for (const [dom, list] of Object.entries(NAMES)) for (const n of list) byOid[`${dom}/${oid(n)}`] = `${dom}/${n}`;
+  const P = cfg.prefix;
+  let client = null, vanOnline = false;
+  const pub = (t, m) => client && client.publish(`${P}/${t}`, m, { qos: 0, retain: false });
+  const link = () => setLink(!client || !client.connected ? 'bad' : vanOnline ? 'ok' : 'off');
+  return {
+    start() {
+      client = window.mqtt.connect(cfg.url, {
+        username: cfg.username, password: cfg.password, clean: true, reconnectPeriod: 5000, connectTimeout: 10000,
+        clientId: 'van-away-' + Math.random().toString(16).slice(2, 10),
+      });
+      client.on('connect', () => { client.subscribe(`${P}/#`); link(); });
+      client.on('close', link);
+      client.on('error', (e) => { if (/auth|not authorized|bad user/i.test(String(e && e.message))) signOut('Wrong user name or password.'); });
+      client.on('message', (topic, buf) => {
+        const msg = buf.toString();
+        if (topic === `${P}/status`) { vanOnline = msg === 'online'; link(); return; }
+        const t = topic.slice(P.length + 1).split('/');      // domain, object_id, ...rest
+        const id = byOid[`${t[0]}/${t[1]}`];
+        if (!id) return;
+        const rest = t.slice(2).join('/');
+        if (t[0] === 'light' && rest === 'state') {
+          try { const j = JSON.parse(msg); update(id, { state: j.state, brightness: j.brightness }); } catch (_) {}
+        } else if ((t[0] === 'sensor' || t[0] === 'number') && rest === 'state') {
+          update(id, { value: parseFloat(msg) });
+        } else if (t[0] === 'binary_sensor' && rest === 'state') {
+          update(id, { value: msg === 'ON' });
+        } else if (t[0] === 'climate') {
+          if (rest === 'mode/state') update(id, { mode: msg.toUpperCase() });
+          else if (rest === 'current_temperature/state') update(id, { current_temperature: parseFloat(msg) });
+          else if (rest === 'target_temperature/state') update(id, { target_temperature: parseFloat(msg) });
+          else if (rest === 'action/state') update(id, { action: msg.toUpperCase() });
+        }
+      });
+    },
+    light: (name, onOff, b) => pub(`light/${oid(name)}/command`, JSON.stringify(onOff ? (b ? { state: 'ON', brightness: b } : { state: 'ON' }) : { state: 'OFF' })),
+    toggle: (name) => pub(`light/${oid(name)}/command`, JSON.stringify({ state: on('light/' + name) ? 'OFF' : 'ON' })),
+    dump: (open) => pub('switch/grey_dump/command', open ? 'ON' : 'OFF'),
+    heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
+  };
+}
+
+function setLink(st) {
+  const dot = $('#link');
+  dot.className = 'dot ' + (st === 'ok' ? 'ok' : st === 'bad' ? 'bad' : '');
+  dot.title = st === 'ok' ? 'Connected' : st === 'off' ? 'Van offline' : 'Not connected';
+  const b = $('#banner');
+  if (!AWAY) { b.hidden = true; return; }
+  b.hidden = st === 'ok';
+  b.textContent = st === 'off' ? 'Van offline. Values are the last ones it sent.' : 'Connecting to the broker…';
+}
+function update(id, d) { S[id] = Object.assign(S[id] || {}, d); schedule(); }
+
+// Away sign-in: broker user name and password, kept on this phone only (localStorage).
+const CRED_KEY = 'van-away-login';
+function loadCreds() { try { return JSON.parse(localStorage.getItem(CRED_KEY) || 'null'); } catch (_) { return null; } }
+function signOut(why) {
+  try { localStorage.removeItem(CRED_KEY); } catch (_) {}
+  location.hash = why ? '#signin-' + encodeURIComponent(why) : '';
+  location.reload();
+}
+function signIn() {
+  const why = decodeURIComponent((location.hash.match(/^#signin-(.*)$/) || [])[1] || '');
+  const box = document.createElement('div');
+  box.id = 'van';
+  box.innerHTML = `<header><h1>Van</h1></header><main>
+    <form class="card" id="login" autocomplete="on">
+      <div class="caps">Sign in to the van</div>
+      ${why ? `<div style="color:var(--red)">${why}</div>` : ''}
+      <label class="fld">User name<input name="username" autocomplete="username" required></label>
+      <label class="fld">Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="on" type="submit">Sign in</button>
+      <div class="sub">Saved on this phone only. The broker address is ${(() => { try { return new URL(AWAY.url).hostname; } catch (_) { return AWAY.url; } })()}.</div>
+    </form></main>`;
+  document.body.prepend(box);
+  $('#login').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { localStorage.setItem(CRED_KEY, JSON.stringify({ username: f.get('username'), password: f.get('password') })); } catch (_) {}
+    location.hash = ''; location.reload();
+  });
+}
+
+function render() {
+  // Lighting
+  const red = on('light/Roof red');
+  const act = red ? 'light/Roof red' : 'light/Roof white';
+  const lvl = on(act) ? Math.round(bri(act) / 2.55) : 0;
+  const accent = red ? 'var(--red)' : 'var(--amber)';
+  if (!dragging) $('#lvl').value = lvl;
+  const shown = dragging ? $('#lvl').value : lvl;
+  $('#lvlLbl').textContent = shown + '%';
+  $('#lvlLbl').style.color = accent;
+  // The thumb centre moves from 28px to (width - 28px). End the fill there, under the thumb.
+  const stop = `calc(28px + (100% - 56px) * ${shown / 100})`;
+  $('#lvl').style.background = `linear-gradient(90deg, ${accent} ${stop}, var(--line) ${stop})`;
+  $('#modeLbl').textContent = red ? 'Red, night mode' : 'Warm white';
+  $('#bWhite').classList.toggle('on', !red); $('#bRed').classList.toggle('on', red);
+  $('#bWhite').setAttribute('aria-pressed', !red); $('#bRed').setAttribute('aria-pressed', red);
+  for (const [b, id] of [['#bFloor', 'light/Floor'], ['#bAwn', 'light/Awning']]) {
+    $(b).classList.toggle('on', on(id)); $(b).setAttribute('aria-pressed', on(id));
+  }
+  const soc = num('sensor/Battery');
+
+  // Energy
+  const cur = num('sensor/Battery current');
+  $('#hbatt').innerHTML = battery(soc, cur > 0.2) + `<span>${fmt(soc)}%</span>`;
+  $('#hbatt').title = 'Battery';
+  const hc = fnum((S['climate/Heater'] || {}).current_temperature);
+  $('#htemp').innerHTML = svg('env') + `<span>${isNaN(hc) ? '--' : Math.round(cToF(hc))}°F</span>`;
+  // Van local time: this phone's clock plus the van's UTC offset (from the forecast), as on the screens.
+  const off = num('sensor/Van UTC offset');
+  $('#clock').textContent = isNaN(off) ? '--:--' : (() => {
+    const d = new Date(Date.now() + off * 60000), h = d.getUTCHours(), m = d.getUTCMinutes();
+    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+  })();
+  $('#htemp').title = 'Cabin';
+  $('#soc').textContent = fmt(soc) + '%';
+  $('#socBar').style.width = (isNaN(soc) ? 0 : soc) + '%';
+  $('#chg').textContent = isNaN(cur) ? '--' : cur > 0.2 ? `Charging +${cur.toFixed(1)} A` : cur < -0.2 ? `Using ${(-cur).toFixed(1)} A` : 'Resting';
+  let ttl = '';
+  if (!isNaN(soc) && !isNaN(cur) && Math.abs(cur) >= 0.2) {
+    const h = cur > 0 ? ((100 - soc) / 100) * BANK_AH / cur : (soc / 100) * BANK_AH / -cur;
+    ttl = (cur > 0 ? 'Full in about ' : 'Empty in about ') + Math.round(h) + ' h';
+  }
+  $('#ttl').textContent = ttl;
+  const sol = num('sensor/Solar'), alt = num('sensor/Alternator'), bp = num('sensor/Battery power');
+  $('#sol').textContent = fmt(sol) + ' W'; $('#alt').textContent = fmt(alt) + ' W';
+  $('#load').textContent = fmt((sol || 0) + (alt || 0) - bp) + ' W';
+  const bv = num('sensor/Battery voltage');
+  $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
+  // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
+  const fuel = num('sensor/Fuel level'), sv = num('sensor/Starter battery'), seen = num('sensor/Vehicle data time');
+  $('#fuel').textContent = fmt(fuel) + '%';
+  $('#fuelBar').style.width = (isNaN(fuel) ? 0 : Math.max(0, Math.min(100, fuel))) + '%';
+  $('#start').textContent = fmt(sv, 1) + ' V';
+  $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - (1577836800 + seen * 60));
+
+  // Plumbing
+  for (const [n, id] of [['fr', 'sensor/Fresh tank'], ['gr', 'sensor/Grey tank']]) {
+    const v = num(id); $('#' + n).textContent = fmt(v) + '%'; $('#' + n + 'Bar').style.height = (isNaN(v) ? 0 : v) + '%';
+  }
+  const dump = S['binary_sensor/Grey dump open'];
+  const open = !!dump && dump.value === true;
+  $('#dump').innerHTML = dump ? `<span class="dot ${open ? '' : 'ok'}" style="${open ? 'background:var(--amber)' : ''}"></span>${open ? 'Open, dumping' : 'Closed'}` : '--';
+  $('#dump').style.color = open ? 'var(--amber)' : 'var(--teal)';
+  // Remote dump: tap twice to open (the first tap arms for 4 s), one tap to close.
+  // The main unit closes the valve after "Dump time" by itself and sends the seconds left
+  // (sensor "Grey dump time left"). Between its updates the page counts down on its own.
+  const leftNow = num('sensor/Grey dump time left');
+  if (open && !isNaN(leftNow) && leftNow !== leftSeen) { leftSeen = leftNow; leftAt = Date.now(); }
+  if (!open) { leftSeen = NaN; leftAt = 0; }
+  const bD = $('#bDump');
+  const left = leftAt ? Math.max(0, leftSeen - Math.floor((Date.now() - leftAt) / 1000)) : NaN;
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const dt = num('number/Dump time');
+  bD.className = open ? 'on' : armed ? 'zone on' : 'zone';
+  bD.textContent = !dump ? 'Dump unavailable' : open ? 'Close now' : armed ? 'Tap again to open' : 'Open dump';
+  bD.disabled = !dump;
+  $('#dumpNote').textContent = open ? (isNaN(left) ? 'Closes by itself.' : `Closes by itself in ${mmss(left)}.`)
+    : `Opens for ${isNaN(dt) ? 'the set dump time' : mmss(Math.round(dt))}, then closes by itself.`;
+
+  // Environment
+  const h = S['climate/Heater'] || {};
+  const heating = h.mode && h.mode !== 'OFF';
+  const ct = fnum(h.current_temperature), tt = fnum(h.target_temperature);
+  $('#cab').textContent = isNaN(ct) ? '--°F' : Math.round(cToF(ct)) + '°F';
+  $('#sp').textContent = isNaN(tt) ? '--°F' : Math.round(cToF(tt)) + '°F';
+  // Status line as on the screens: Heating while the burner runs, Idle when on but not heating.
+  $('#heatSt').textContent = !heating ? 'heater sensor' : h.action === 'HEATING' ? 'Heating, heater sensor' : h.action ? 'Idle, heater sensor' : 'heater sensor';
+  $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
+  $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
+  // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
+  const dow = num('sensor/Forecast day of week');
+  const names = [num('sensor/Forecast night') === 1 ? 'Tonight' : 'Today', 'Tomorrow',
+    ...[2, 3, 4].map((i) => (isNaN(dow) ? '--' : WD[(dow + i) % 7]))];
+  $('#fc').innerHTML = names.map((d, i) => {
+    const hi = num(`sensor/Forecast ${i + 1} high`), lo = num(`sensor/Forecast ${i + 1} low`), c = num(`sensor/Forecast ${i + 1} sky`);
+    const pop = num(`sensor/Forecast ${i + 1} rain chance`);
+    const [ic, col] = [['sun', 'var(--amber)'], ['cloud', '#9aa6a1'], ['rain', 'var(--blue)'], ['snow', 'var(--blue)']][isNaN(c) ? 1 : c] || ['cloud', '#9aa6a1'];
+    return `<div class="day"><div class="sub">${d}</div>${svg(ic, col)}<div><b>${fmt(hi)}°</b> <span class="sub">${fmt(lo)}°</span></div><div class="sub" style="color:var(--blue)">${fmt(pop)}%</div></div>`;
+  }).join('');
+  // Hourly: 8 slots 3 h apart from the current hour. Temperature at the slot's first hour, highest rain chance of its 3 hours.
+  const fh = num('sensor/Hourly first hour');
+  $('#fh').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7].map((s) => {
+    const hr = isNaN(fh) ? NaN : (fh + s * 3) % 24;
+    const lbl = isNaN(hr) ? '--' : s === 0 ? 'Now' : `${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}`;
+    const t = num(`sensor/Hourly ${s + 1} temperature`), p = num(`sensor/Hourly ${s + 1} rain chance`);
+    return `<div><div class="sub">${lbl}</div><b>${fmt(t)}°</b><div class="sub" style="color:var(--blue)">${fmt(p)}%</div></div>`;
+  }).join('');
+  const la = num('number/Van latitude'), lo = num('number/Van longitude');
+  $('#loc').textContent = isNaN(la) ? 'No location yet. Run the "Van location" shortcut.' : `Forecast for ${la.toFixed(2)}, ${lo.toFixed(2)} (Open-Meteo)`;
+}
+
+// "Read 5 min ago" for the WiCAN values.
+function ago(s) {
+  if (!(s >= 0)) return 'Read now';
+  if (s < 90) return 'Read now';
+  if (s < 5400) return `Read ${Math.round(s / 60)} min ago`;
+  if (s < 172800) return `Read ${Math.round(s / 3600)} h ago`;
+  return `Read ${Math.round(s / 86400)} days ago`;
+}
+
+let dragging = false, armed = false, armTimer = 0, leftSeen = NaN, leftAt = 0, lastMin = -1;
+// Dump countdown each second; clock and "read ... ago" each minute.
+setInterval(() => { const m = Math.floor(Date.now() / 60000); if (leftAt || m !== lastMin) { lastMin = m; schedule(); } }, 1000);
+function wire() {
+  const lvl = $('#lvl');
+  lvl.addEventListener('input', () => { dragging = true; render(); });
+  lvl.addEventListener('change', () => {
+    dragging = false;
+    const v = +lvl.value, name = on('light/Roof red') ? 'Roof red' : 'Roof white';
+    v <= 0 ? T.light(name, false) : T.light(name, true, Math.round(v * 2.55));
+  });
+  const level = () => Math.max(1, Math.round(bri(on('light/Roof red') ? 'light/Roof red' : 'light/Roof white') || 128));
+  $('#bWhite').onclick = () => T.light('Roof white', true, level());
+  $('#bRed').onclick = () => T.light('Roof red', true, level());
+  $('#bFloor').onclick = () => T.toggle('Floor');
+  $('#bAwn').onclick = () => T.toggle('Awning');
+  $('#bOff').onclick = () => ['Roof white', 'Roof red', 'Floor', 'Awning'].forEach((n) => T.light(n, false));
+  $('#bHeat').onclick = () => { const h = S['climate/Heater'] || {}; T.heater({ mode: h.mode && h.mode !== 'OFF' ? 'OFF' : 'HEAT' }); };
+  const step = (d) => { const tt = fnum((S['climate/Heater'] || {}).target_temperature); if (isNaN(tt)) return;
+    T.heater({ target: fToC(Math.round(cToF(tt)) + d) }); };
+  $('#bDump').onclick = () => {
+    const isOpen = !!S['binary_sensor/Grey dump open'] && S['binary_sensor/Grey dump open'].value === true;
+    if (isOpen) { T.dump(false); return; }
+    if (!armed) { armed = true; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = false; render(); }, 4000); render(); return; }
+    armed = false; clearTimeout(armTimer); T.dump(true); render();
+  };
+  if (AWAY) { $('#bSignOut').hidden = false; $('#bSignOut').onclick = () => signOut(); }
+  $('#bDown').onclick = () => step(-1);
+  $('#bUp').onclick = () => step(1);
+  window.addEventListener('hashchange', show);
+}
+
+let pending = false;
+function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; render(); }); } }
+
+let T;
+if (AWAY) {
+  const c = loadCreds();
+  if (!c) { addViewport(); signIn(); }
+  else { T = mqttTransport({ ...AWAY, ...c }); shell(); wire(); show(); setLink('bad'); T.start(); }
+} else {
+  T = localTransport(); shell(); wire(); show(); T.start();
+}
