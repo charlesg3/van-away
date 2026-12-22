@@ -105,6 +105,10 @@ function shell() {
       </div>
       <div class="grid5" id="fc"></div>
       <div class="card"><div class="caps">Next 24 hours</div><div class="hours" id="fh"></div></div>
+      <a class="card map" id="map" target="_blank" rel="noopener" hidden>
+        <div class="row" style="align-items:center"><div class="caps">Where Vincent is</div><div class="sub" id="mapLbl"></div></div>
+        <div class="mapbox"><iframe id="mapFrame" title="Map of Vincent's location" loading="lazy" referrerpolicy="no-referrer" tabindex="-1"></iframe></div>
+      </a>
       <div class="sub" id="loc"></div>
       <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
     </section>
@@ -366,6 +370,19 @@ function render() {
   }).join('');
   const la = num('number/Van latitude'), lo = num('number/Van longitude');
   $('#loc').textContent = isNaN(la) ? 'No location yet. Run the "Van location" shortcut.' : `Forecast for ${la.toFixed(2)}, ${lo.toFixed(2)} (Open-Meteo)`;
+  // Small OpenStreetMap view (no key, no login). Tap opens the full map app. Reload only when the spot moves.
+  const map = $('#map');
+  map.hidden = isNaN(la) || isNaN(lo);
+  if (!map.hidden) {
+    const key = `${la.toFixed(4)},${lo.toFixed(4)}`;
+    if (map.dataset.at !== key) {
+      map.dataset.at = key;
+      const dx = 0.03, dy = 0.018;
+      $('#mapFrame').src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - dx},${la - dy},${lo + dx},${la + dy}&layer=mapnik&marker=${la},${lo}`;
+      map.href = `https://www.google.com/maps/search/?api=1&query=${la},${lo}`;
+      $('#mapLbl').textContent = `${la.toFixed(4)}, ${lo.toFixed(4)}`;
+    }
+  }
 }
 
 // "Read 5 min ago" for the WiCAN values.
