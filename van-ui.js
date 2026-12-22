@@ -172,12 +172,7 @@ const cToF = (c) => c * 1.8 + 32;
 const fToC = (f) => (f - 32) / 1.8;
 // Outside, °F: the main unit's value (the van's air temperature while the WiCAN sends it, else the forecast for this
 // hour). Older main unit builds have only the forecast.
-// Heater on: the climate mode, or a burning machine state. The heater component shows Off while status byte 0 holds
-// a fault code, and that code can be an old one while the heater runs (2026-12-22).
-const heaterOn = () => {
-  const h = S['climate/Heater'] || {}, st = (S['text_sensor/Heater state'] || {}).value;
-  return (!!h.mode && h.mode !== 'OFF') || st === 'Normal' || st === 'Cleaning';
-};
+const heaterOn = () => { const h = S['climate/Heater'] || {}; return !!h.mode && h.mode !== 'OFF'; };
 const outsideF = () => { const o = num('sensor/Outside temperature'); return isNaN(o) ? num('sensor/Hourly 1 temperature') : o; };
 
 // ---- Transports. Each has start(), light(name, on, brightness), toggle(name), heater({mode} or {target}). ----
@@ -445,7 +440,7 @@ function render() {
   $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel')
       : fNow ? (/locked out/.test(hf) ? hf : `${hf}. Prime fuel, then start`)
       : fOld ? hf : due ? 'Run 15 min' : '')
-    : h.action === 'HEATING' || /^(Normal|Cleaning)$/.test((S['text_sensor/Heater state'] || {}).value) ? 'Heating' : h.action ? 'Idle' : '';
+    : h.action === 'HEATING' ? 'Heating' : h.action ? 'Idle' : '';
   $('#heatSt').style.color = heating ? '' : lowLock || fNow ? 'var(--red)' : fOld ? 'var(--amber)' : '';
   // Fuel prime: in the van only (the away page has no command topic for it), while the heater is off.
   // First tap arms for 4 s, the second sends. The heater pumps for 30 s, then the main unit stops it.
