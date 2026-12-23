@@ -134,6 +134,7 @@ function shell() {
       <div class="card">
         <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div id="vehAge" class="sub">--</div></div>
         <div class="grid2"><svg id="gFuel" class="inst" viewBox="0 0 200 200" role="img" aria-label="Fuel"></svg><svg id="gVolt" class="inst" viewBox="0 0 200 200" role="img" aria-label="Starter battery"></svg></div>
+        <div id="vehLast" class="sub" style="text-align:center" hidden></div>
         <div class="row" style="align-items:center"><div id="eng" class="annun" role="status">Engine<br>run</div>
           <div class="odow"><div id="odo" class="odo" role="img" aria-label="Odometer"></div><span class="sub">Miles</span></div></div>
       </div>
@@ -398,6 +399,9 @@ function render() {
   const fuel = isNaN(fEst) ? num('sensor/Fuel level') : fEst, sv = num('sensor/Starter battery');
   // Vehicle data time: UTC, ISO 8601 text ("2026-12-22T17:09:32Z").
   const seen = Date.parse((S['text_sensor/Vehicle data time'] || {}).value || '') / 1000;
+  // Over 5 min old (the WiCAN sleeps about 5 min after the engine stops): the gauges are dimmed and a line says
+  // these are the last values, so an old charging voltage does not look live.
+  const vAge = Date.now() / 1000 - seen, stale = !isNaN(seen) && vAge > 300;
   // Fuel gauge: red band at or under the heater low fuel cutoff (number "Heater fuel cutoff", web page only, not
   // on MQTT; the away page uses the default 20 %).
   const cut = num('number/Heater fuel cutoff');
@@ -409,6 +413,10 @@ function render() {
   $('#gVolt').innerHTML = dial({ min: 10, max: 16, v: sv, bands: [[10, 11.8, 'r'], [11.8, 12.2, 'a'], [12.4, 14.8, 'g'], [15, 16, 'r']],
     majors: [10, 11, 12, 13, 14, 15, 16].map((v) => [v, String(v)]), minor: 0.5, label: 'Starter V', read: isNaN(sv) ? '' : sv.toFixed(2) + ' V' });
   $('#gVolt').setAttribute('aria-label', isNaN(sv) ? 'Starter battery: no data' : `Starter battery ${sv.toFixed(2)} V`);
+  for (const q of ['#gFuel', '#gVolt']) $(q).classList.toggle('stale', stale);
+  const last = [isNaN(fuel) ? '' : Math.round(fuel) + '% fuel', isNaN(sv) ? '' : sv.toFixed(1) + ' V'].filter(Boolean).join(', ');
+  $('#vehLast').hidden = !stale || !last;
+  $('#vehLast').textContent = `Last: ${last}, ${ago(vAge).replace(/^Read /, '')}.`;
   const eng = S['binary_sensor/Engine running'];
   const run = !!eng && eng.value === true;
   $('#eng').classList.toggle('lit', run);
@@ -524,15 +532,22 @@ function render() {
   // Location card (Van tab): place name, coordinates as degrees and minutes, a small OpenStreetMap view (no key,
   // no login; needs internet) and links to the map apps. Reload the map only when the spot moves.
   const map = $('#map'), have = !isNaN(la) && !isNaN(lo);
-  for (const q of ['#mapNav', '#mapOpen', '#mapApple']) $(q).hidden = !have;
+  for (const q of ['#mapNav', '#mapApple']) $(q).hidden = !have;
+  // The map box shows only when openstreetmap.org answered (no empty frame with Starlink off).
+  $('#mapOpen').hidden = !have || mapNet !== 'ok';
+  if (have && !$('#p-van').hidden && mapNet !== 'ok' && mapNet !== 'wait' && Date.now() - mapTry > 60000) probeMap();
   $('#mapLbl').classList.toggle('na', !have);
   if (!have) { map.dataset.at = ''; $('#mapPlace').textContent = ''; $('#mapLbl').textContent = 'No location yet. Run the "Van location" shortcut.'; }
   else {
     const key = `${la.toFixed(4)},${lo.toFixed(4)}`;
-    if (map.dataset.at !== key) {
-      map.dataset.at = key;
+    // The map loads when the Van tab first shows (its size is known then) and again when the spot moves.
+    if (mapNet === 'ok' && !$('#p-van').hidden && $('#mapFrame').dataset.at !== key) {
+      $('#mapFrame').dataset.at = key;
       const dx = 0.03, dy = 0.018;
       $('#mapFrame').src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - dx},${la - dy},${lo + dx},${la + dy}&layer=mapnik&marker=${la},${lo}`;
+    }
+    if (map.dataset.at !== key) {
+      map.dataset.at = key;
       $('#mapOpen').href = `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=14/${la}/${lo}`;
       $('#mapNav').href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}`;
       $('#mapApple').href = `https://maps.apple.com/?ll=${la},${lo}`;
@@ -541,6 +556,17 @@ function render() {
       placeName(la, lo).then((n) => { if (map.dataset.at === key) $('#mapPlace').textContent = n; });
     }
   }
+}
+
+// Map reachability: one small no-cors request to openstreetmap.org, 6 s timeout. 'ok', 'down', or 'wait' while
+// it runs. Tried again at most once a minute while the Van tab shows.
+let mapNet = '', mapTry = 0;
+function probeMap() {
+  mapNet = 'wait'; mapTry = Date.now();
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 6000);
+  fetch('https://www.openstreetmap.org/favicon.ico', { mode: 'no-cors', cache: 'no-store', signal: ac.signal })
+    .then(() => { mapNet = 'ok'; }, () => { mapNet = 'down'; })
+    .finally(() => { clearTimeout(t); schedule(); });
 }
 
 // 40.0159 -> "N 40°00.95′"
@@ -745,7 +771,7 @@ function attitude(p, r) {
     if (!d) continue;
     const y = 100 - d * K, w = d % 2 ? 7 : 15;
     lad += `<line x1="${100 - w}" x2="${100 + w}" y1="${y}" y2="${y}" class="ilad"/>`;
-    if (!(d % 2)) lad += `<text x="${100 - w - 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text><text x="${100 + w + 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text>`;
+    if (!(d % 2) && Math.abs(d - pc) >= 1.5) lad += `<text x="${100 - w - 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text><text x="${100 + w + 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text>`;
   }
   let scale = '';
   for (const a of [-30, -20, -10, 10, 20, 30]) scale += tick(a, 85, 75, 'iroll');

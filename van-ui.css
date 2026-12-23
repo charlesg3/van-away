@@ -104,6 +104,7 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .iscrew{fill:#1f2523;stroke:#3a4340;stroke-width:1}.islot{stroke:#0a0c0c;stroke-width:1.6;stroke-linecap:round}
 .iface{fill:#050606}
 .dim{opacity:.32}
+.inst.stale{opacity:.45}
 .iband{fill:none;stroke-width:7}.iband.r{stroke:#e0473c}.iband.a{stroke:#f5b041}.iband.g{stroke:#3fbf7f}
 .imaj{stroke:#f2f4f3;stroke-width:3}.imin{stroke:#f2f4f3;stroke-width:1.4}
 .inst text{font-family:var(--num);font-weight:600;text-anchor:middle;fill:#f2f4f3}
