@@ -97,3 +97,6 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .hgraph .ya{text-anchor:end;font-size:12px;font-weight:600;fill:var(--muted)}
 .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .seg button{min-height:44px;border-radius:12px;font-size:15px}
+/* Level card: two bubble vials */
+.vial{display:grid;gap:4px}.vial svg{width:100%;height:auto;display:block}
+.vlbl{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted)}.vlbl b{font-size:16px;color:var(--text)}

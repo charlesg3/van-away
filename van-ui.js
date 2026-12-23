@@ -24,6 +24,7 @@ const ICON = {
   floor: '<path d="M3 20h18M5 16h14M8 12h8"/>',
   awning: '<path d="M3 6h18l-2 5H5zM5 11v9M19 11v9"/>',
   valve: '<path d="M4 12h16M12 12V5M8 5h8M6 9v6M18 9v6"/>',
+  level: '<rect x="2" y="8" width="20" height="8" rx="4"/><circle cx="12" cy="12" r="2"/><path d="M8 8v8M16 8v8"/>',
   graph: '<path d="M3 17l5-5 4 4 8-8M15 8h5v5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
@@ -46,6 +47,7 @@ const HKEYS = {
   soc: ['Battery', '%', 0, () => num('sensor/Battery'), [0, 100]],
   solar: ['Solar', 'W', 0, () => num('sensor/Solar')],
   alt: ['Alternator', 'W', 0, () => num('sensor/Alternator')],
+  loads: ['Loads', 'W', 0, () => num('sensor/Loads')],
   cabin: ['Cabin', '°F', 0, () => { const c = fnum((S['climate/Heater'] || {}).current_temperature); return isNaN(c) ? NaN : cToF(c); }],
   outside: ['Outside', '°F', 0, () => outsideF()],
   fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
@@ -94,7 +96,7 @@ function shell() {
       <div class="grid3">
         <div class="card tap" data-h="solar" role="button" tabindex="0" aria-label="Solar history"><div class="sub ic">${svg('sun', 'var(--amber)')}Solar${HINT}</div><div id="sol" class="mid" style="color:var(--amber)">-- W</div><div class="sub">MPPT</div></div>
         <div class="card tap" data-h="alt" role="button" tabindex="0" aria-label="Alternator history"><div class="sub ic">${svg('van')}Alternator${HINT}</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
-        <div class="card"><div class="sub ic">${svg('plug')}Loads</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
+        <div class="card tap" data-h="loads" role="button" tabindex="0" aria-label="Loads history"><div class="sub ic">${svg('plug')}Loads${HINT}</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
       <div class="card">
         <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div style="text-align:right"><div id="eng" class="state" style="justify-content:flex-end">--</div><div id="vehAge" class="sub">--</div></div></div>
@@ -125,6 +127,13 @@ function shell() {
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
+      <div class="card" id="lvlCard">
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div id="tiltAge" class="sub"></div></div>
+        <div id="tiltMsg" class="sub" hidden></div>
+        <div class="vial"><div class="vlbl"><span>Rear</span><b id="pTxt">--</b><span>Front</span></div><svg id="pVial" viewBox="0 0 300 40" aria-hidden="true"></svg></div>
+        <div class="vial"><div class="vlbl"><span>Left</span><b id="rTxt">--</b><span>Right</span></div><svg id="rVial" viewBox="0 0 300 40" aria-hidden="true"></svg></div>
+        <div class="grid2" id="lvlBtns" hidden><button id="bLvlSet" class="zone ghost">Set as level</button><button id="bLvlClr" class="zone ghost">Clear</button></div>
+      </div>
       <div class="card map" id="map" hidden>
         <div class="row" style="align-items:center">
           <div><div class="caps">Where Vincent is</div><div class="place" id="mapPlace"></div></div>
@@ -194,6 +203,7 @@ function localTransport() {
     toggle: (name) => L(name, 'toggle'),
     dump: (open) => post(`/switch/Grey%20dump/${open ? 'turn_on' : 'turn_off'}`),
     prime: () => post('/button/Heater%20prime%20fuel/press'),
+    level: (set) => post('/button/' + encodeURIComponent(set ? 'Level: set here' : 'Level: clear') + '/press'),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
     // GET /history on the main unit. null when it does not answer.
     history: async (k, r) => {
@@ -209,15 +219,16 @@ function localTransport() {
 // name in snake case with anything outside [a-zA-Z0-9_-] replaced (esphome/helpers.py).
 const NAMES = {
   light: ['Roof white', 'Roof red', 'Floor', 'Awning'],
-  sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator',
+  sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator', 'Loads',
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
     'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run',
     'Odometer', 'Outside temperature', 'Outside temperature (van)',
+    'Pitch', 'Roll',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due'],
-  text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state'],
+  text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state'],
   number: ['Van latitude', 'Van longitude', 'Dump time'],
   climate: ['Heater'],
 };
@@ -276,6 +287,7 @@ function mqttTransport(cfg) {
     toggle: (name) => pub(`light/${oid(name)}/command`, JSON.stringify({ state: on('light/' + name) ? 'OFF' : 'ON' })),
     dump: (open) => pub('switch/grey_dump/command', open ? 'ON' : 'OFF'),
     prime: () => {},   // no command topic away (the button is hidden there)
+    level: () => {},   // the same: in the van only
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
     history: async (k, r) => histAway(k, r),
     historyNow: (k, r) => histAway(k, r),
@@ -366,9 +378,9 @@ function render() {
     ttl = (cur > 0 ? 'Full in about ' : 'Empty in about ') + Math.round(h) + ' h';
   }
   $('#ttl').textContent = ttl;
-  const sol = num('sensor/Solar'), alt = num('sensor/Alternator'), bp = num('sensor/Battery power');
+  const sol = num('sensor/Solar'), alt = num('sensor/Alternator');
   $('#sol').textContent = fmt(sol) + ' W'; $('#alt').textContent = fmt(alt) + ' W';
-  $('#load').textContent = fmt((sol || 0) + (alt || 0) - bp) + ' W';
+  $('#load').textContent = fmt(num('sensor/Loads')) + ' W';   // main unit sensor Loads, NAN until MPPT and battery are fresh
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
@@ -488,6 +500,7 @@ function render() {
     for (const [x, y, t] of pts) g += `<circle cx="${x}" cy="${y.toFixed(1)}" r="3" fill="var(--amber)"/><text x="${x}" y="${(y - 9).toFixed(1)}" class="gt">${Math.round(t)}°</text>`;
     $('#fh').innerHTML = `<svg class="hgraph" viewBox="0 0 ${W} 146" role="img" aria-label="Temperature and rain chance, next 24 hours">${g}</svg>`;
   }
+  renderLevel();
   const la = num('number/Van latitude'), lo = num('number/Van longitude');
   $('#loc').textContent = isNaN(la) ? 'No location yet. Run the "Van location" shortcut.' : `Forecast for ${la.toFixed(2)}, ${lo.toFixed(2)} (Open-Meteo)`;
   // Small OpenStreetMap view (no key, no login). Tap opens the full map app. Reload only when the spot moves.
@@ -663,6 +676,38 @@ function drawHist() {
   $('#hGraph').setAttribute('aria-label', `${HKEYS[k][0]} over the last ${label}, low ${$('#hMin').textContent}, high ${$('#hMax').textContent}`);
 }
 
+// Level card: pitch (positive nose up) and roll (positive leaning right) from the WiCAN's motion sensor.
+// The bubble goes to the high end of each vial, as in a real level. Full scale is 6° each way.
+function vial(deg) {
+  const ok = !isNaN(deg), d = ok ? Math.max(-6, Math.min(6, deg)) : 0, a = Math.abs(deg);
+  const col = !ok ? 'var(--muted)' : a < 1 ? 'var(--teal)' : a < 3 ? 'var(--amber)' : 'var(--red)';
+  const x = 150 + (d / 6) * 128;
+  return `<rect x="2" y="4" width="296" height="32" rx="16" fill="var(--line)"/>`
+    + `<line x1="134" x2="134" y1="6" y2="34" stroke="var(--muted)" stroke-width="1.5"/><line x1="166" x2="166" y1="6" y2="34" stroke="var(--muted)" stroke-width="1.5"/>`
+    + (ok ? `<circle cx="${x.toFixed(1)}" cy="20" r="13" fill="${col}" fill-opacity=".85"/>` : '');
+}
+function renderLevel() {
+  const p = num('sensor/Pitch'), r = num('sensor/Roll');
+  const st = (S['text_sensor/Level state'] || {}).value || '';
+  const calib = st === 'level' || st === 'measuring';
+  // Bubble to the high end: nose up = front high (right), leaning right = left side high (left).
+  $('#pVial').innerHTML = vial(p);
+  $('#rVial').innerHTML = vial(isNaN(r) ? r : -r);
+  const word = (v, z, pos, neg) => (isNaN(v) ? '--' : Math.abs(v) < 0.2 ? z : `${v > 0 ? pos : neg} ${Math.abs(v).toFixed(1)}°`);
+  $('#pTxt').textContent = word(p, 'Level', 'Nose up', 'Nose down');
+  $('#rTxt').textContent = word(r, 'Level', 'Leaning right', 'Leaning left');
+  const msg = calib ? 'Calibrating: drive to finish.' : st === 'none' ? 'Not set up.' : '';
+  $('#tiltMsg').hidden = !msg; $('#tiltMsg').textContent = msg;
+  const t = Date.parse((S['text_sensor/Tilt time'] || {}).value || '') / 1000, age = Date.now() / 1000 - t;
+  $('#tiltAge').textContent = isNaN(t) ? (isNaN(p) ? 'No reading yet' : '') : age >= 90 ? 'Last r' + ago(age).slice(1) : '';
+  // Set as level: in the van only. First tap arms for 4 s, the second sends.
+  $('#lvlBtns').hidden = !!AWAY || isNaN(p);
+  $('#bLvlSet').className = lvlArm === 'set' ? 'zone on' : 'zone ghost';
+  $('#bLvlSet').textContent = lvlArm === 'set' ? 'Tap again: this is level' : 'Set as level';
+  $('#bLvlClr').className = lvlArm === 'clr' ? 'zone on' : 'zone ghost';
+  $('#bLvlClr').textContent = lvlArm === 'clr' ? 'Tap again to clear' : 'Clear';
+}
+
 // "Read 5 min ago" for the WiCAN values.
 function ago(s) {
   if (!(s >= 0)) return 'Read now';
@@ -674,6 +719,7 @@ function ago(s) {
 
 let heatTap = false, heatTapTimer = 0;
 let primeArmed = false, primeTimer = 0, primeUntil = 0;
+let lvlArm = '', lvlTimer = 0;
 let dragging = false, armed = false, armTimer = 0, leftSeen = NaN, leftAt = 0, lastMin = -1;
 // Dump countdown each second; clock and "read ... ago" each minute.
 setInterval(() => { const m = Math.floor(Date.now() / 60000); if (leftAt || primeUntil > Date.now() - 1500 || m !== lastMin) { lastMin = m; schedule(); } }, 1000);
@@ -716,6 +762,12 @@ function wire() {
     if (!primeArmed) { primeArmed = true; clearTimeout(primeTimer); primeTimer = setTimeout(() => { primeArmed = false; render(); }, 4000); render(); return; }
     primeArmed = false; clearTimeout(primeTimer); primeUntil = Date.now() + 30000; T.prime(); render();
   };
+  const lvlTap = (k) => {
+    if (lvlArm !== k) { lvlArm = k; clearTimeout(lvlTimer); lvlTimer = setTimeout(() => { lvlArm = ''; render(); }, 4000); render(); return; }
+    lvlArm = ''; clearTimeout(lvlTimer); T.level(k === 'set'); render();
+  };
+  $('#bLvlSet').onclick = () => lvlTap('set');
+  $('#bLvlClr').onclick = () => lvlTap('clr');
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
   window.addEventListener('hashchange', show);
