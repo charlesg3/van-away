@@ -114,8 +114,8 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .iflag{fill:#e0473c}.inst .iflagt{font-size:13px;letter-spacing:.12em;text-transform:uppercase;fill:#fff}
 .inum.s{font-size:16px}.inst .inum.z{fill:#f5b041}.ilbl.s{font-size:12px;letter-spacing:.1em}
 .izero{stroke:#f5b041;stroke-width:4}
-.iptr{fill:#f2f4f3}.iptl{stroke:#f2f4f3;stroke-width:2}
-.ignd{stroke:#5d6864;stroke-width:2;stroke-dasharray:4 4}
+.iaxis{stroke:#f5b041;stroke-width:3;stroke-linecap:round}.iaxt{fill:#f5b041}
+.inum.s{paint-order:stroke;stroke:#050606;stroke-width:4px}
 .ivb{fill:#2b3331;stroke:#f2f4f3;stroke-width:2.5;stroke-linejoin:round}.ivw{fill:#0c1514;stroke:#9fb3ad;stroke-width:1.2}
 .ivl{stroke:#f2f4f3;stroke-width:3;stroke-linecap:round}.ivt{fill:#111;stroke:#f2f4f3;stroke-width:2}
 .rd{text-align:center}.rd .sub{margin-top:4px}.rd b{font:600 22px var(--num)}.rd b.g{color:var(--teal)}.rd b.a{color:var(--amber)}.rd b.r{color:var(--red)}

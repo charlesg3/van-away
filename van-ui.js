@@ -756,10 +756,11 @@ function dial(o) {
   return g + `<g transform="rotate(${ang(o.v).toFixed(1)} 100 100)"><path d="M97.4 114 L99 32 L100 24 L101 32 L102.6 114 Z" class="ineedle"/></g>`
     + '<circle cx="100" cy="100" r="9" class="icap"/>';
 }
-// Tilt dial: a van that tilts with the angle. Scale ±10°, ticks every 1°, labels at 0, 5 and 10, the 0 mark amber.
-// The van and scale are drawn 5 times steeper than the real angle (2° shows as 10°), so small tilts are easy to see.
-// kind 'p': side view, front to the right; nose up turns it counterclockwise. kind 'r': rear view; leaning right
-// (right side lower) turns it clockwise.
+// Tilt dial: a van that tilts with the angle and an amber line along its own axis (nose to tail in the side view,
+// side to side in the rear view) through the van to both edges. Each end reads against a ±10° scale at 9 and 3
+// o'clock (ticks every 1°, labels at 5 and 10, the 0 mark amber). Drawn 5 times steeper than the real angle (2°
+// shows as 10°), so small tilts are easy to see. kind 'p': side view, front to the right; nose up turns it
+// counterclockwise. kind 'r': rear view; leaning right (right side lower) turns it clockwise.
 const VAN_SIDE = '<path d="M56 116 V88 Q56 80 64 80 H122 Q130 80 134 88 L140 100 Q146 102 146 108 V116 Z" class="ivb"/>'
   + '<path d="M124 86 H129 Q131 86 132 89 L137 99 H124 Z M64 86 H90 V97 H64 Z M96 86 H116 V97 H96 Z" class="ivw"/>'
   + '<circle cx="72" cy="117" r="8" class="ivt"/><circle cx="128" cy="117" r="8" class="ivt"/>';
@@ -770,16 +771,16 @@ function tiltDial(v, kind) {
   const na = isNaN(v), X = 5, dir = kind === 'p' ? -1 : 1;
   const a = na ? 0 : dir * X * Math.max(-10, Math.min(10, v));
   let g = instCase() + `<g class="${na ? 'dim' : ''}">`;
-  for (let d = -10; d <= 10; d++) {
-    if (!d) continue;
-    g += tick(d * X, 84, d % 5 ? 77 : 71, d % 5 ? 'imin' : 'imaj');
+  for (const side of [90, -90]) {
+    for (let d = -10; d <= 10; d++) if (d) g += tick(side + d * X, 84, d % 5 ? 78 : 72, d % 5 ? 'imin' : 'imaj');
+    for (const d of [-10, -5, 5, 10]) { const [x, y] = pt(63, side + d * X); g += `<text x="${x}" y="${(+y + 5).toFixed(1)}" class="inum s">${Math.abs(d)}</text>`; }
+    g += tick(side, 86, 70, 'izero');
   }
-  for (const d of [-10, -5, 5, 10]) { const [x, y] = pt(60, d * X); g += `<text x="${x}" y="${(+y + 5).toFixed(1)}" class="inum s">${Math.abs(d)}</text>`; }
-  g += tick(0, 85, 69, 'izero') + '<text x="100" y="46" class="inum s z">0</text>';
-  const [l, r] = kind === 'p' ? ['Up', 'Down'] : ['Left', 'Right'];
-  if (!na) g += `<text x="64" y="166" class="ilbl s">${l}</text><text x="136" y="166" class="ilbl s">${r}</text>`;
-  g += `<g transform="rotate(${a.toFixed(1)} 100 104)"><path d="M40 126 H160" class="ignd"/>${kind === 'p' ? VAN_SIDE : VAN_REAR}`
-    + `<path d="M100 ${kind === 'p' ? 80 : 78} V56" class="iptl"/><path d="M100 22 l-6 11 h12 z" class="iptr"/></g></g>`;
+  // Side words where the low or high end of the line points: front end up or down; the low side for left and right.
+  const words = kind === 'p' ? [[22, 'Up'], [158, 'Down']] : [[-158, 'Left'], [158, 'Right']];
+  if (!na) for (const [w, t] of words) { const [x, y] = pt(76, w); g += `<text x="${x}" y="${(+y + 4).toFixed(1)}" class="ilbl s">${t}</text>`; }
+  g += `<g transform="rotate(${a.toFixed(1)} 100 100)">${kind === 'p' ? VAN_SIDE : VAN_REAR}`
+    + '<path d="M15 100 H185" class="iaxis"/><path d="M15 100 l9 -5 v10 z M185 100 l-9 -5 v10 z" class="iaxt"/></g></g>';
   return g + (na ? naFlag(140) : '');
 }
 function renderLevel() {
