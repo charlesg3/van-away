@@ -126,9 +126,9 @@ function shell() {
     <section id="p-van" hidden>
       <div class="card" id="lvlCard">
         <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div id="tiltAge" class="sub"></div></div>
-        <svg id="ai" class="inst ai" viewBox="0 0 200 200" role="img" aria-label="Attitude indicator"></svg>
         <div id="tiltMsg" class="sub" hidden style="text-align:center"></div>
-        <div class="grid2 rd"><div><div class="sub">Pitch</div><b id="pTxt">--</b></div><div><div class="sub">Roll</div><b id="rTxt">--</b></div></div>
+        <div class="grid2 rd"><div><svg id="tP" class="inst" viewBox="0 0 200 200" role="img" aria-label="Front to back tilt"></svg><div class="sub">Front / back</div><b id="pTxt">--</b></div>
+          <div><svg id="tR" class="inst" viewBox="0 0 200 200" role="img" aria-label="Left to right tilt"></svg><div class="sub">Left / right</div><b id="rTxt">--</b></div></div>
         <div class="grid2" id="lvlBtns" hidden><button id="bLvlSet" class="zone ghost">Set as level</button><button id="bLvlClr" class="zone ghost">Clear</button></div>
       </div>
       <div class="card">
@@ -151,9 +151,6 @@ function shell() {
   </main>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
     <radialGradient id="gBez" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#4a524f"/><stop offset=".8" stop-color="#1d2221"/><stop offset="1" stop-color="#0d100f"/></radialGradient>
-    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14467a"/><stop offset="1" stop-color="#3d8bd0"/></linearGradient>
-    <linearGradient id="gGnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5526"/><stop offset="1" stop-color="#3e230c"/></linearGradient>
-    <clipPath id="aiClip"><circle cx="100" cy="100" r="85"/></clipPath>
   </defs></svg>
   <nav aria-label="Pages"><div class="in">${PAGES.map(([id, name, ic]) => `<a href="#${id}" data-p="${id}">${svg(ic)}${name}</a>`).join('')}</div></nav>
   <div id="sheet" class="sheet" hidden><div class="scrim" id="hScrim"></div>
@@ -736,11 +733,9 @@ function drawHist() {
 const pt = (r, a) => { const t = (a * Math.PI) / 180; return [(100 + r * Math.sin(t)).toFixed(1), (100 - r * Math.cos(t)).toFixed(1)]; };
 const arc = (r, a, b) => { const [x0, y0] = pt(r, a), [x1, y1] = pt(r, b); return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
 const tick = (a, r0, r1, c) => { const [x0, y0] = pt(r0, a), [x1, y1] = pt(r1, a); return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="${c}"/>`; };
+// Plain round bezel and black face.
 function instCase() {
-  return '<rect x="1" y="1" width="198" height="198" rx="22" class="icase"/>'
-    + [[15, 15, 35], [185, 15, -20], [15, 185, 70], [185, 185, 10]].map(([x, y, r]) =>
-      `<circle cx="${x}" cy="${y}" r="6" class="iscrew"/><path d="M${x - 4} ${y}h8" transform="rotate(${r} ${x} ${y})" class="islot"/>`).join('')
-    + '<circle cx="100" cy="100" r="94" fill="url(#gBez)"/><circle cx="100" cy="100" r="86" class="iface"/>';
+  return '<circle cx="100" cy="100" r="96" fill="url(#gBez)"/><circle cx="100" cy="100" r="86" class="iface"/>';
 }
 const naFlag = (y) => `<rect x="58" y="${y}" width="84" height="22" rx="3" class="iflag"/><text x="100" y="${y + 16}" class="iflagt">No data</text>`;
 // Round gauge with a 240° sweep. o: min, max, v (NaN = no data), bands [[from, to, 'r'|'a'|'g']], majors [[value, label]],
@@ -761,39 +756,45 @@ function dial(o) {
   return g + `<g transform="rotate(${ang(o.v).toFixed(1)} 100 100)"><path d="M97.4 114 L99 32 L100 24 L101 32 L102.6 114 Z" class="ineedle"/></g>`
     + '<circle cx="100" cy="100" r="9" class="icap"/>';
 }
-// Attitude indicator. Pitch positive = nose up (horizon moves down), roll positive = leaning right (horizon turns
-// counterclockwise, as in a right bank). 9 px per degree, pitch ladder every 1°, shown to ±8.5°.
-function attitude(p, r) {
-  const na = isNaN(p) || isNaN(r), K = 9;
-  const pc = na ? 0 : Math.max(-8.5, Math.min(8.5, p)), rc = na ? 0 : Math.max(-45, Math.min(45, r));
-  let lad = '';
+// Tilt dial: a van that tilts with the angle. Scale ±10°, ticks every 1°, labels at 0, 5 and 10, the 0 mark amber.
+// The van and scale are drawn 5 times steeper than the real angle (2° shows as 10°), so small tilts are easy to see.
+// kind 'p': side view, front to the right; nose up turns it counterclockwise. kind 'r': rear view; leaning right
+// (right side lower) turns it clockwise.
+const VAN_SIDE = '<path d="M56 116 V88 Q56 80 64 80 H122 Q130 80 134 88 L140 100 Q146 102 146 108 V116 Z" class="ivb"/>'
+  + '<path d="M124 86 H129 Q131 86 132 89 L137 99 H124 Z M64 86 H90 V97 H64 Z M96 86 H116 V97 H96 Z" class="ivw"/>'
+  + '<circle cx="72" cy="117" r="8" class="ivt"/><circle cx="128" cy="117" r="8" class="ivt"/>';
+const VAN_REAR = '<path d="M74 116 V86 Q74 78 82 78 H118 Q126 78 126 86 V116 Z" class="ivb"/>'
+  + '<path d="M79 84 H97 V98 H79 Z M103 84 H121 V98 H103 Z" class="ivw"/><path d="M71 116 H129" class="ivl"/>'
+  + '<rect x="77" y="116" width="11" height="9" rx="2" class="ivt"/><rect x="112" y="116" width="11" height="9" rx="2" class="ivt"/>';
+function tiltDial(v, kind) {
+  const na = isNaN(v), X = 5, dir = kind === 'p' ? -1 : 1;
+  const a = na ? 0 : dir * X * Math.max(-10, Math.min(10, v));
+  let g = instCase() + `<g class="${na ? 'dim' : ''}">`;
   for (let d = -10; d <= 10; d++) {
     if (!d) continue;
-    const y = 100 - d * K, w = d % 2 ? 7 : 15;
-    lad += `<line x1="${100 - w}" x2="${100 + w}" y1="${y}" y2="${y}" class="ilad"/>`;
-    if (!(d % 2) && Math.abs(d - pc) >= 1.5) lad += `<text x="${100 - w - 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text><text x="${100 + w + 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text>`;
+    g += tick(d * X, 84, d % 5 ? 77 : 71, d % 5 ? 'imin' : 'imaj');
   }
-  let scale = '';
-  for (const a of [-30, -20, -10, 10, 20, 30]) scale += tick(a, 85, 75, 'iroll');
-  for (const a of [-25, -15, -5, 5, 15, 25]) scale += tick(a, 85, 80, 'iroll m');
-  const card = `<g transform="rotate(${-rc} 100 100)"><g transform="translate(0 ${(pc * K).toFixed(1)})">`
-    + '<rect x="-150" y="-200" width="500" height="300" fill="url(#gSky)"/><rect x="-150" y="100" width="500" height="300" fill="url(#gGnd)"/>'
-    + `<line x1="-150" x2="350" y1="100" y2="100" class="ihor"/>${lad}</g><path d="M100 24 l-6 9 h12 z" class="iptr"/></g>`;
-  // Van seen from behind, fixed, with level bars either side.
-  const van = '<path d="M46 100 H80 M120 100 H154" class="ivan w"/>'
-    + '<path d="M88 106 V92 Q88 85 95 85 H105 Q112 85 112 92 V106 Z M91.5 89 H108.5 V95 H91.5 Z M90 106 v4 M110 106 v4" class="ivan"/>'
-    + '<circle cx="100" cy="100" r="2" class="ivand"/>';
-  return instCase() + `<g clip-path="url(#aiClip)" class="${na ? 'dim' : ''}">${card}${scale}</g>`
-    + '<path d="M100 22 l-6 -8 h12 z" class="iidx"/>' + van + (na ? naFlag(126) : '');
+  for (const d of [-10, -5, 5, 10]) { const [x, y] = pt(60, d * X); g += `<text x="${x}" y="${(+y + 5).toFixed(1)}" class="inum s">${Math.abs(d)}</text>`; }
+  g += tick(0, 85, 69, 'izero') + '<text x="100" y="46" class="inum s z">0</text>';
+  const [l, r] = kind === 'p' ? ['Up', 'Down'] : ['Left', 'Right'];
+  if (!na) g += `<text x="64" y="166" class="ilbl s">${l}</text><text x="136" y="166" class="ilbl s">${r}</text>`;
+  g += `<g transform="rotate(${a.toFixed(1)} 100 104)"><path d="M40 126 H160" class="ignd"/>${kind === 'p' ? VAN_SIDE : VAN_REAR}`
+    + `<path d="M100 ${kind === 'p' ? 80 : 78} V56" class="iptl"/><path d="M100 22 l-6 11 h12 z" class="iptr"/></g></g>`;
+  return g + (na ? naFlag(140) : '');
 }
 function renderLevel() {
   const p = num('sensor/Pitch'), r = num('sensor/Roll');
   const st = (S['text_sensor/Level state'] || {}).value || '';
   const calib = st === 'level' || st === 'measuring';
-  $('#ai').innerHTML = attitude(p, r);
-  const word = (v, z, pos, neg) => (isNaN(v) ? '--' : Math.abs(v) < 0.2 ? z : `${v > 0 ? pos : neg} ${Math.abs(v).toFixed(1)}°`);
-  $('#pTxt').textContent = word(p, 'Level', 'Nose up', 'Nose down');
-  $('#rTxt').textContent = word(r, 'Level', 'Leaning right', 'Leaning left');
+  $('#tP').innerHTML = tiltDial(p, 'p');
+  $('#tR').innerHTML = tiltDial(r, 'r');
+  // Readout: "Level" under 0.3°. Colour as a guide only: green under 1°, amber 1 to 3°, red over 3°.
+  const word = (v, pos, neg) => (isNaN(v) ? '--' : Math.abs(v) < 0.3 ? 'Level' : `${v > 0 ? pos : neg} ${Math.abs(v).toFixed(1)}°`);
+  const col = (v) => (isNaN(v) ? '' : Math.abs(v) < 1 ? 'g' : Math.abs(v) <= 3 ? 'a' : 'r');
+  $('#pTxt').textContent = word(p, 'Nose up', 'Nose down'); $('#pTxt').className = col(p);
+  $('#rTxt').textContent = word(r, 'Leaning right', 'Leaning left'); $('#rTxt').className = col(r);
+  $('#tP').setAttribute('aria-label', 'Front to back: ' + $('#pTxt').textContent);
+  $('#tR').setAttribute('aria-label', 'Left to right: ' + $('#rTxt').textContent);
   const msg = calib ? 'Calibrating: drive to finish.' : st === 'none' ? 'Not set up.' : '';
   $('#tiltMsg').hidden = !msg; $('#tiltMsg').textContent = msg;
   const t = Date.parse((S['text_sensor/Tilt time'] || {}).value || '') / 1000, age = Date.now() / 1000 - t;

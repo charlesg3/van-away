@@ -97,11 +97,8 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .hgraph .ya{text-anchor:end;font-size:12px;font-weight:600;fill:var(--muted)}
 .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .seg button{min-height:44px;border-radius:12px;font-size:15px}
-/* Van tab: aircraft-style instruments in inline SVG (van-ui.js dial and attitude). */
+/* Van tab: round gauges in inline SVG (van-ui.js dial and tiltDial). */
 .inst{width:100%;max-width:200px;height:auto;display:block;margin:0 auto}
-.inst.ai{max-width:260px}
-.icase{fill:#090b0b;stroke:#262d2b;stroke-width:1.5}
-.iscrew{fill:#1f2523;stroke:#3a4340;stroke-width:1}.islot{stroke:#0a0c0c;stroke-width:1.6;stroke-linecap:round}
 .iface{fill:#050606}
 .dim{opacity:.32}
 .inst.stale{opacity:.45}
@@ -115,12 +112,13 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .ineedle{fill:#f2f4f3;stroke:#000;stroke-width:.8}
 .icap{fill:#1b201f;stroke:#4a5350;stroke-width:1.5}
 .iflag{fill:#e0473c}.inst .iflagt{font-size:13px;letter-spacing:.12em;text-transform:uppercase;fill:#fff}
-.ihor{stroke:#fff;stroke-width:2}.ilad{stroke:#fff;stroke-width:1.6}.inst .ilt{font-size:10px}
-.iroll{stroke:#fff;stroke-width:2.4}.iroll.m{stroke-width:1.4}
-.iptr{fill:#fff}.iidx{fill:#f5b041}
-.ivan{fill:none;stroke:#f5b041;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.ivan.w{stroke-width:4.5}
-.ivand{fill:#f5b041}
-.rd{text-align:center}.rd b{font:600 22px var(--num)}
+.inum.s{font-size:16px}.inst .inum.z{fill:#f5b041}.ilbl.s{font-size:12px;letter-spacing:.1em}
+.izero{stroke:#f5b041;stroke-width:4}
+.iptr{fill:#f2f4f3}.iptl{stroke:#f2f4f3;stroke-width:2}
+.ignd{stroke:#5d6864;stroke-width:2;stroke-dasharray:4 4}
+.ivb{fill:#2b3331;stroke:#f2f4f3;stroke-width:2.5;stroke-linejoin:round}.ivw{fill:#0c1514;stroke:#9fb3ad;stroke-width:1.2}
+.ivl{stroke:#f2f4f3;stroke-width:3;stroke-linecap:round}.ivt{fill:#111;stroke:#f2f4f3;stroke-width:2}
+.rd{text-align:center}.rd .sub{margin-top:4px}.rd b{font:600 22px var(--num)}.rd b.g{color:var(--teal)}.rd b.a{color:var(--amber)}.rd b.r{color:var(--red)}
 .annun{display:grid;place-items:center;width:88px;height:48px;border-radius:6px;background:#0a0d0c;border:2px solid #262d2b;
   font:700 13px/1.05 var(--num);letter-spacing:.12em;text-transform:uppercase;text-align:center;color:#2f3a36}
 .annun.lit{background:#1d8a4c;border-color:#35c274;color:#eafff2;box-shadow:0 0 14px rgba(63,191,127,.55)}
