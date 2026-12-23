@@ -447,7 +447,7 @@ function render() {
   for (const i of [1, 2]) {
     const f = cToF(num(`sensor/Battery ${i} temperature`));
     const [txt, col] = isNaN(f) ? ['No data', ''] : f < 32 ? ['Too cold to charge', 'var(--red)']
-      : f <= 41 ? ['Cold: may not charge until 41°F', 'var(--amber)'] : ['OK to charge', ''];
+      : f <= 41 ? ['May not charge', 'var(--amber)'] : ['OK to charge', ''];
     $(`#bt${i}`).textContent = fmt(f) + '°F'; $(`#bt${i}`).style.color = col;
     $(`#bt${i}s`).textContent = txt; $(`#bt${i}s`).style.color = col;
   }
