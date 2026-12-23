@@ -97,6 +97,9 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .hgraph .ya{text-anchor:end;font-size:12px;font-weight:600;fill:var(--muted)}
 .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .seg button{min-height:44px;border-radius:12px;font-size:15px}
+/* Heater run modes card: 6 power buttons; the start time field matches the buttons */
+.seg.s6{grid-template-columns:repeat(6,minmax(0,1fr))}
+.tin{min-height:56px;min-width:0;border-radius:16px;border:1px solid var(--btnline);background:var(--btn);color:var(--text);font:600 18px var(--num,system-ui);padding:0 12px;color-scheme:dark}
 /* Van tab: round gauges in inline SVG (van-ui.js dial and tiltDial). */
 .inst{width:100%;max-width:200px;height:auto;display:block;margin:0 auto}
 .iface{fill:#050606}

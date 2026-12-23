@@ -27,6 +27,8 @@ const ICON = {
   level: '<rect x="2" y="8" width="20" height="8" rx="4"/><circle cx="12" cy="12" r="2"/><path d="M8 8v8M16 8v8"/>',
   graph: '<path d="M3 17l5-5 4 4 8-8M15 8h5v5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
+  alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/>',
 };
 // Battery outline filled to the state of charge. A bolt shows while charging.
 function battery(soc, charging) {
@@ -53,6 +55,13 @@ const HKEYS = {
   fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
   grey: ['Grey tank', '%', 0, () => num('sensor/Grey tank'), [0, 100]],
 };
+
+// Heater run modes (main unit, README "Heater run modes"). Power: T = thermostat (Auto), 1 to 5 = fixed gear.
+// Run for: minutes from now. Start at: run time after the start, 0 = until turned off.
+const PW = [['T', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
+const RT = [[30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
+const SD = [[0, 'Until off'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
+const durTxt = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
 
 const PAGES = [
   ['light', 'Lights', 'light'], ['energy', 'Energy', 'energy'],
@@ -118,6 +127,18 @@ function shell() {
           <button id="bUp" aria-label="Raise set point">+</button></div>
         <button id="bPrime" class="zone ghost" hidden>Prime fuel</button>
       </div>
+      <div class="card" id="runCard" hidden>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('flame')}Power</div><div id="pwLbl" class="sub"></div></div>
+        <div class="seg s6" role="group" aria-label="Heater power" id="pwSeg">${PW.map(([p, l]) => `<button data-pw="${p}" aria-label="${p === 'T' ? 'Auto, thermostat' : 'Fixed power ' + p}">${l}</button>`).join('')}</div>
+        <div class="sub">Auto holds the set point. 1 to 5 run at a fixed power, 5 is high.</div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('timer')}Run for</div><div id="rtLbl" class="sub"></div></div>
+        <div class="seg" role="group" aria-label="Run the heater for" id="rtSeg">${RT.map(([m, l]) => `<button data-rt="${m}">${l}</button>`).join('')}</div>
+        <button id="bRtOff" class="zone ghost" hidden>Cancel timer, keep heating</button>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('alarm')}Start at</div><div id="ssLbl" class="sub"></div></div>
+        <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
+        <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
+        <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
+      </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
       <div class="sub" id="loc"></div>
@@ -165,8 +186,11 @@ function shell() {
 }
 
 function show() {
-  const id = (location.hash || '#light').slice(1);
+  // A home screen app opens without a hash, so fall back to the last page shown on this phone.
+  let id = location.hash.slice(1);
+  if (!PAGES.some((p) => p[0] === id)) { try { id = localStorage.getItem('van.page') || ''; } catch (_) { id = ''; } }
   const page = PAGES.find((p) => p[0] === id) || PAGES[0];
+  try { localStorage.setItem('van.page', page[0]); } catch (_) {}
   for (const [p] of PAGES) $('#p-' + p).hidden = p !== page[0];
   document.querySelectorAll('nav a').forEach((a) => {
     if (a.dataset.p === page[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -211,6 +235,19 @@ function localTransport() {
     prime: () => post('/button/Heater%20prime%20fuel/press'),
     level: (set) => post('/button/' + encodeURIComponent(set ? 'Level: set here' : 'Level: clear') + '/press'),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
+    // Heater run modes (main unit: Heater time left, Heater start time, Heater start run for, Heater scheduled start).
+    run: (m) => post(`/number/Heater%20time%20left/set?value=${m}`),
+    startAt: async (hhmm, m) => {
+      await post(`/time/Heater%20start%20time/set?value=${hhmm}:00`);
+      await post(`/number/Heater%20start%20run%20for/set?value=${m}`);
+      await post('/switch/Heater%20scheduled%20start/turn_on');
+    },
+    startOff: () => post('/switch/Heater%20scheduled%20start/turn_off'),
+    // Power: climate preset and fan mode (gear). Heat: one more request after the power one has been taken.
+    power: async (p, heat) => {
+      await post('/climate/Heater/set?' + (p === 'T' ? 'preset=Thermostat' : `preset=Manual&fan_mode=${p}`));
+      if (heat) await post('/climate/Heater/set?mode=HEAT');
+    },
     // GET /history on the main unit. null when it does not answer.
     history: async (k, r) => {
       try {
@@ -234,8 +271,10 @@ const NAMES = {
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due'],
-  text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state'],
-  number: ['Van latitude', 'Van longitude', 'Dump time'],
+  text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state',
+    'Heater next start'],
+  number: ['Van latitude', 'Van longitude', 'Dump time', 'Heater time left'],
+  switch: ['Heater scheduled start'],
   climate: ['Heater'],
 };
 const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -281,11 +320,15 @@ function mqttTransport(cfg) {
           update(id, { value: parseFloat(msg) });
         } else if (t[0] === 'binary_sensor' && rest === 'state') {
           update(id, { value: msg === 'ON' });
+        } else if (t[0] === 'switch' && rest === 'state') {
+          update(id, { state: msg });
         } else if (t[0] === 'climate') {
           if (rest === 'mode/state') update(id, { mode: msg.toUpperCase() });
           else if (rest === 'current_temperature/state') update(id, { current_temperature: parseFloat(msg) });
           else if (rest === 'target_temperature/state') update(id, { target_temperature: parseFloat(msg) });
           else if (rest === 'action/state') update(id, { action: msg.toUpperCase() });
+          else if (rest === 'preset/state') update(id, { custom_preset: msg });       // Manual or Thermostat
+          else if (rest === 'fan_mode/state') update(id, { custom_fan_mode: msg });   // gear 1 to 5
         }
       });
     },
@@ -295,6 +338,12 @@ function mqttTransport(cfg) {
     prime: () => {},   // no command topic away (the button is hidden there)
     level: () => {},   // the same: in the van only
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
+    // Heater run modes: text commands on the heater mode topic (main unit script heater_cmd). The away login may
+    // publish only on the heater mode and target topics.
+    run: (m) => pub('climate/heater/mode/command', `RUN ${m}`),
+    startAt: (hhmm, m) => pub('climate/heater/mode/command', `START ${hhmm} ${m}`),
+    startOff: () => pub('climate/heater/mode/command', 'START OFF'),
+    power: (p, heat) => pub('climate/heater/mode/command', `${heat ? 'HEAT' : 'POWER'} ${p}`),
     history: async (k, r) => histAway(k, r),
     historyNow: (k, r) => histAway(k, r),
   };
@@ -494,6 +543,7 @@ function render() {
   bP.disabled = priming;
   bP.textContent = priming ? `Priming fuel, ${Math.ceil((primeUntil - Date.now()) / 1000)} s` : primeArmed ? 'Tap again to prime fuel for 30 s' : 'Prime fuel';
   $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
+  renderRun(h, heating, lowLock);
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
   // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
   const dow = num('sensor/Forecast day of week');
@@ -716,7 +766,7 @@ function drawHist() {
   const { k, r } = hOpen, data = withLive(k, r, hOpen.data);
   const state = hOpen.state !== 'load' && data && data.v ? 'ok' : hOpen.state;
   const [, unit, , live, fixed] = HKEYS[k];
-  document.querySelectorAll('.seg button').forEach((b) => {
+  document.querySelectorAll('#sheet .seg button').forEach((b) => {
     const on = b.dataset.r === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   });
   const label = HRANGES.find((x) => x[0] === r)[1].replace(' ', '\u00a0');
@@ -864,6 +914,43 @@ function ago(s) {
   return `Read ${Math.round(s / 86400)} days ago`;
 }
 
+// Heater run modes card. Shown once the main unit sends "Heater time left" (builds from 2026-12-23 on).
+// A tapped power or start shows at once and holds until the van's state agrees or 10 s pass.
+let pwWant = null, sdWant = 120, ssEdit = false;
+function renderRun(h, heating, lowLock) {
+  const card = $('#runCard');
+  card.hidden = !S['number/Heater time left'];
+  if (card.hidden) return;
+  const pv = !h.custom_preset ? '' : h.custom_preset === 'Thermostat' ? 'T' : h.custom_fan_mode || '';
+  if (pwWant && (pwWant.p === pv || Date.now() > pwWant.until)) pwWant = null;
+  const pw = pwWant ? pwWant.p : pv;
+  document.querySelectorAll('#pwSeg button').forEach((b) => {
+    const sel = b.dataset.pw === pw; b.classList.toggle('on', sel); b.setAttribute('aria-pressed', sel);
+  });
+  $('#pwLbl').textContent = !pw ? '' : pw === 'T' ? 'Thermostat' : `Fixed power ${pw} of 5`;
+  // The set point is used only in Auto.
+  document.querySelector('#p-env .set').style.opacity = pw && pw !== 'T' ? '.45' : '';
+  const left = num('number/Heater time left');
+  const timing = left > 0;
+  $('#rtLbl').textContent = timing ? `Turns off in ${durTxt(Math.round(left))}` : !heating && lowLock ? 'Low fuel: start with Heat first' : '';
+  $('#rtLbl').style.color = timing ? 'var(--amber)' : '';
+  $('#bRtOff').hidden = !timing;
+  const sOn = on('switch/Heater scheduled start');
+  const nx = (S['text_sensor/Heater next start'] || {}).value || '';
+  $('#ssLbl').textContent = nx || 'Off';
+  $('#ssLbl').style.color = sOn ? 'var(--amber)' : /^Skipped/.test(nx) ? 'var(--red)' : '';
+  $('#bSsOff').hidden = !sOn;
+  // In the van the page has the set time and run time; away it keeps the last ones tapped here.
+  const tv = (S['time/Heater start time'] || {}).value;
+  if (!ssEdit && typeof tv === 'string' && /^\d\d:\d\d/.test(tv)) $('#ssTime').value = tv.slice(0, 5);
+  const dv = num('number/Heater start run for');
+  if (!AWAY && !isNaN(dv) && !ssEdit) sdWant = Math.round(dv);
+  document.querySelectorAll('#ssSeg button').forEach((b) => {
+    const sel = +b.dataset.sd === sdWant; b.classList.toggle('on', sel); b.setAttribute('aria-pressed', sel);
+  });
+  $('#bSs').textContent = sOn ? 'Change start' : 'Set start';
+}
+
 let heatTap = false, heatTapTimer = 0;
 // Heater set point taps: the page shows the new value at once and sends it 400 ms after the last tap, so a run of
 // taps is one publish (EMQX takes at most 10 publishes/s from one client). spSent: when it went out, 0 = waiting.
@@ -930,6 +1017,21 @@ function wire() {
   $('#bLvlClr').onclick = () => lvlTap('clr');
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
+  // Heater run modes
+  document.querySelectorAll('#pwSeg button').forEach((b) => {
+    b.onclick = () => { pwWant = { p: b.dataset.pw, until: Date.now() + 10000 }; T.power(b.dataset.pw, false); render(); setTimeout(schedule, 10100); };
+  });
+  document.querySelectorAll('#rtSeg button').forEach((b) => { b.onclick = () => T.run(+b.dataset.rt); });
+  $('#bRtOff').onclick = () => T.run(0);
+  document.querySelectorAll('#ssSeg button').forEach((b) => { b.onclick = () => { sdWant = +b.dataset.sd; ssEdit = true; render(); }; });
+  $('#ssTime').addEventListener('input', () => { ssEdit = true; });
+  $('#bSs').onclick = () => {
+    const v = $('#ssTime').value;
+    if (!/^\d\d:\d\d$/.test(v)) return;
+    ssEdit = false;
+    T.startAt(v, sdWant);
+  };
+  $('#bSsOff').onclick = () => T.startOff();
   window.addEventListener('hashchange', show);
   document.querySelectorAll('[data-h]').forEach((el) => {
     el.addEventListener('click', () => openHist(el.dataset.h));
@@ -938,7 +1040,7 @@ function wire() {
   $('#hClose').onclick = closeHist;
   $('#hScrim').onclick = closeHist;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hOpen) closeHist(); });
-  document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { if (hOpen) { hOpen.r = b.dataset.r; loadHist(); } }; });
+  document.querySelectorAll('#sheet .seg button').forEach((b) => { b.onclick = () => { if (hOpen) { hOpen.r = b.dataset.r; loadHist(); } }; });
 }
 
 let pending = false;
