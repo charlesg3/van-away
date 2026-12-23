@@ -55,8 +55,8 @@ const HKEYS = {
 };
 
 const PAGES = [
-  ['light', 'Lighting', 'light'], ['energy', 'Energy', 'energy'],
-  ['water', 'Plumbing', 'water'], ['env', 'Environment', 'env'],
+  ['light', 'Lights', 'light'], ['energy', 'Energy', 'energy'],
+  ['water', 'Water', 'water'], ['env', 'Temp', 'env'], ['van', 'Van', 'van'],
 ];
 
 // ESPHome's index has no viewport tag. Without it phones render at desktop width.
@@ -72,7 +72,7 @@ function shell() {
   const root = document.createElement('div');
   root.id = 'van';
   root.innerHTML = `
-  <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lighting</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
+  <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lights</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
   <div id="banner" class="banner" hidden></div>
   <div id="fuelBanner" class="banner warn" role="status" hidden></div>
   <div id="runBanner" class="banner warn" role="status" hidden></div>
@@ -98,13 +98,6 @@ function shell() {
         <div class="card tap" data-h="alt" role="button" tabindex="0" aria-label="Alternator history"><div class="sub ic">${svg('van')}Alternator${HINT}</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
         <div class="card tap" data-h="loads" role="button" tabindex="0" aria-label="Loads history"><div class="sub ic">${svg('plug')}Loads${HINT}</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
-      <div class="card">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div style="text-align:right"><div id="eng" class="state" style="justify-content:flex-end">--</div><div id="vehAge" class="sub">--</div></div></div>
-        <div class="grid2"><div><div class="sub" id="fuelLbl">Fuel</div><div id="fuel" class="mid" style="color:var(--amber)">--%</div></div>
-          <div><div class="sub">Starter battery</div><div id="start" class="mid">-- V</div></div></div>
-        <div class="bar"><i id="fuelBar" style="background:var(--amber)"></i></div>
-        <div class="row" style="align-items:center"><div class="sub">Odometer</div><div id="odo" style="font-weight:600">-- mi</div></div>
-      </div>
     </section>
     <section id="p-water" hidden>
       <div class="grid2">
@@ -127,25 +120,40 @@ function shell() {
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
-      <div class="card" id="lvlCard">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div id="tiltAge" class="sub"></div></div>
-        <div id="tiltMsg" class="sub" hidden></div>
-        <div class="vial"><div class="vlbl"><span>Rear</span><b id="pTxt">--</b><span>Front</span></div><svg id="pVial" viewBox="0 0 300 40" aria-hidden="true"></svg></div>
-        <div class="vial"><div class="vlbl"><span>Left</span><b id="rTxt">--</b><span>Right</span></div><svg id="rVial" viewBox="0 0 300 40" aria-hidden="true"></svg></div>
-        <div class="grid2" id="lvlBtns" hidden><button id="bLvlSet" class="zone ghost">Set as level</button><button id="bLvlClr" class="zone ghost">Clear</button></div>
-      </div>
-      <div class="card map" id="map" hidden>
-        <div class="row" style="align-items:center">
-          <div><div class="caps">Where Vincent is</div><div class="place" id="mapPlace"></div></div>
-          <a class="glink" id="mapNav" target="_blank" rel="noopener" aria-label="Directions in Google Maps" title="Directions in Google Maps">G</a>
-        </div>
-        <a class="mapbox" id="mapOpen" target="_blank" rel="noopener" aria-label="Open the map"><iframe id="mapFrame" title="Map of Vincent's location" loading="lazy" referrerpolicy="no-referrer" tabindex="-1"></iframe></a>
-        <div class="sub" id="mapLbl"></div>
-      </div>
       <div class="sub" id="loc"></div>
       <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
     </section>
+    <section id="p-van" hidden>
+      <div class="card" id="lvlCard">
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div id="tiltAge" class="sub"></div></div>
+        <svg id="ai" class="inst ai" viewBox="0 0 200 200" role="img" aria-label="Attitude indicator"></svg>
+        <div id="tiltMsg" class="sub" hidden style="text-align:center"></div>
+        <div class="grid2 rd"><div><div class="sub">Pitch</div><b id="pTxt">--</b></div><div><div class="sub">Roll</div><b id="rTxt">--</b></div></div>
+        <div class="grid2" id="lvlBtns" hidden><button id="bLvlSet" class="zone ghost">Set as level</button><button id="bLvlClr" class="zone ghost">Clear</button></div>
+      </div>
+      <div class="card">
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div id="vehAge" class="sub">--</div></div>
+        <div class="grid2"><svg id="gFuel" class="inst" viewBox="0 0 200 200" role="img" aria-label="Fuel"></svg><svg id="gVolt" class="inst" viewBox="0 0 200 200" role="img" aria-label="Starter battery"></svg></div>
+        <div class="row" style="align-items:center"><div id="eng" class="annun" role="status">Engine<br>run</div>
+          <div class="odow"><div id="odo" class="odo" role="img" aria-label="Odometer"></div><span class="sub">Miles</span></div></div>
+      </div>
+      <div class="card map" id="map">
+        <div class="row" style="align-items:center">
+          <div><div class="caps">Location</div><div class="place" id="mapPlace"></div></div>
+          <a class="glink" id="mapNav" target="_blank" rel="noopener" aria-label="Directions in Google Maps" title="Directions in Google Maps" hidden>G</a>
+        </div>
+        <div class="coord" id="mapLbl">--</div>
+        <a class="mapbox" id="mapOpen" target="_blank" rel="noopener" aria-label="Open the map" hidden><iframe id="mapFrame" title="Map of Vincent's location" loading="lazy" referrerpolicy="no-referrer" tabindex="-1"></iframe></a>
+        <a class="mlink" id="mapApple" target="_blank" rel="noopener" hidden>Open in Maps</a>
+      </div>
+    </section>
   </main>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <radialGradient id="gBez" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#4a524f"/><stop offset=".8" stop-color="#1d2221"/><stop offset="1" stop-color="#0d100f"/></radialGradient>
+    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14467a"/><stop offset="1" stop-color="#3d8bd0"/></linearGradient>
+    <linearGradient id="gGnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5526"/><stop offset="1" stop-color="#3e230c"/></linearGradient>
+    <clipPath id="aiClip"><circle cx="100" cy="100" r="85"/></clipPath>
+  </defs></svg>
   <nav aria-label="Pages"><div class="in">${PAGES.map(([id, name, ic]) => `<a href="#${id}" data-p="${id}">${svg(ic)}${name}</a>`).join('')}</div></nav>
   <div id="sheet" class="sheet" hidden><div class="scrim" id="hScrim"></div>
     <div class="panel" role="dialog" aria-modal="true" aria-labelledby="hTitle">
@@ -390,13 +398,21 @@ function render() {
   const fuel = isNaN(fEst) ? num('sensor/Fuel level') : fEst, sv = num('sensor/Starter battery');
   // Vehicle data time: UTC, ISO 8601 text ("2026-12-22T17:09:32Z").
   const seen = Date.parse((S['text_sensor/Vehicle data time'] || {}).value || '') / 1000;
-  $('#fuel').textContent = fmt(fuel) + '%';
-  $('#fuelLbl').textContent = isEst ? 'Fuel, est.' : 'Fuel';
-  $('#fuelLbl').title = isEst ? 'Estimated: last reading less the heater fuel since it' : '';
+  // Fuel gauge: red band at or under the heater low fuel cutoff (number "Heater fuel cutoff", web page only, not
+  // on MQTT; the away page uses the default 20 %).
+  const cut = num('number/Heater fuel cutoff');
+  $('#gFuel').innerHTML = dial({ min: 0, max: 100, v: fuel, bands: [[0, isNaN(cut) ? 20 : cut, 'r']],
+    majors: [[0, 'E'], [25, '¼'], [50, '½'], [75, '¾'], [100, 'F']], minor: 12.5,
+    label: isEst ? 'Fuel est.' : 'Fuel', read: isNaN(fuel) ? '' : Math.round(fuel) + '%' });
+  $('#gFuel').setAttribute('aria-label', isNaN(fuel) ? 'Fuel: no data' : `Fuel ${Math.round(fuel)}%${isEst ? ', estimated: last reading less the heater fuel since it' : ''}`);
+  // Starter battery voltmeter, 10 to 16 V. Bands: typical lead-acid ranges (README, "Van tab").
+  $('#gVolt').innerHTML = dial({ min: 10, max: 16, v: sv, bands: [[10, 11.8, 'r'], [11.8, 12.2, 'a'], [12.4, 14.8, 'g'], [15, 16, 'r']],
+    majors: [10, 11, 12, 13, 14, 15, 16].map((v) => [v, String(v)]), minor: 0.5, label: 'Starter V', read: isNaN(sv) ? '' : sv.toFixed(2) + ' V' });
+  $('#gVolt').setAttribute('aria-label', isNaN(sv) ? 'Starter battery: no data' : `Starter battery ${sv.toFixed(2)} V`);
   const eng = S['binary_sensor/Engine running'];
   const run = !!eng && eng.value === true;
-  $('#eng').innerHTML = eng ? `<span class="dot ${run ? 'ok' : ''}"></span>${run ? 'Running' : 'Off'}` : '--';
-  $('#eng').style.color = run ? 'var(--teal)' : 'var(--soft)';
+  $('#eng').classList.toggle('lit', run);
+  $('#eng').title = !eng ? 'Engine running: no data' : run ? 'Engine running' : 'Engine off';
   // Low fuel stop (main unit guard) and the monthly heater run reminder.
   const stopTxt = (S['text_sensor/Heater low fuel stop'] || {}).value || '';
   const lowLock = bon('binary_sensor/Heater low fuel lock');
@@ -405,11 +421,13 @@ function render() {
   const due = bon('binary_sensor/Heater run due'), rd = num('sensor/Heater days since run');
   $('#runBanner').hidden = !due;
   $('#runBanner').textContent = `Heater: run it 15 min (last run ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'} ago).`;
-  $('#fuelBar').style.width = (isNaN(fuel) ? 0 : Math.max(0, Math.min(100, fuel))) + '%';
-  $('#start').textContent = fmt(sv, 1) + ' V';
   $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - seen);
   const odo = num('sensor/Odometer');
-  $('#odo').textContent = isNaN(odo) ? '-- mi' : Math.round(odo).toLocaleString('en-US') + ' mi';
+  // Odometer: 6 drums of whole miles and a white tenths drum.
+  const od = isNaN(odo) ? '------' : String(Math.floor(odo) % 1e6).padStart(6, '0');
+  $('#odo').innerHTML = [...od].map((c) => `<i>${c}</i>`).join('') + `<i class="t">${isNaN(odo) ? '-' : Math.floor(odo * 10) % 10}</i>`;
+  $('#odo').classList.toggle('na', isNaN(odo));
+  $('#odo').setAttribute('aria-label', isNaN(odo) ? 'Odometer: no data' : `Odometer ${odo.toFixed(1)} miles`);
 
   // Plumbing
   for (const [n, id] of [['fr', 'sensor/Fresh tank'], ['gr', 'sensor/Grey tank']]) {
@@ -503,10 +521,13 @@ function render() {
   renderLevel();
   const la = num('number/Van latitude'), lo = num('number/Van longitude');
   $('#loc').textContent = isNaN(la) ? 'No location yet. Run the "Van location" shortcut.' : `Forecast for ${la.toFixed(2)}, ${lo.toFixed(2)} (Open-Meteo)`;
-  // Small OpenStreetMap view (no key, no login). Tap opens the full map app. Reload only when the spot moves.
-  const map = $('#map');
-  map.hidden = isNaN(la) || isNaN(lo);
-  if (!map.hidden) {
+  // Location card (Van tab): place name, coordinates as degrees and minutes, a small OpenStreetMap view (no key,
+  // no login; needs internet) and links to the map apps. Reload the map only when the spot moves.
+  const map = $('#map'), have = !isNaN(la) && !isNaN(lo);
+  for (const q of ['#mapNav', '#mapOpen', '#mapApple']) $(q).hidden = !have;
+  $('#mapLbl').classList.toggle('na', !have);
+  if (!have) { map.dataset.at = ''; $('#mapPlace').textContent = ''; $('#mapLbl').textContent = 'No location yet. Run the "Van location" shortcut.'; }
+  else {
     const key = `${la.toFixed(4)},${lo.toFixed(4)}`;
     if (map.dataset.at !== key) {
       map.dataset.at = key;
@@ -514,10 +535,18 @@ function render() {
       $('#mapFrame').src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - dx},${la - dy},${lo + dx},${la + dy}&layer=mapnik&marker=${la},${lo}`;
       $('#mapOpen').href = `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=14/${la}/${lo}`;
       $('#mapNav').href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}`;
-      $('#mapLbl').textContent = `${la.toFixed(4)}, ${lo.toFixed(4)}`;
+      $('#mapApple').href = `https://maps.apple.com/?ll=${la},${lo}`;
+      $('#mapLbl').innerHTML = `<span>${dm(la, 'N', 'S')}</span><span>${dm(lo, 'E', 'W')}</span>`;
+      $('#mapLbl').title = key;
       placeName(la, lo).then((n) => { if (map.dataset.at === key) $('#mapPlace').textContent = n; });
     }
   }
+}
+
+// 40.0159 -> "N 40°00.95′"
+function dm(v, pos, neg) {
+  const m = Math.round(Math.abs(v) * 6000) / 100, d = Math.floor(m / 60);
+  return `${v < 0 ? neg : pos} ${d}°${(m - d * 60).toFixed(2).padStart(5, '0')}′`;
 }
 
 // Town or city for a location: OpenStreetMap Nominatim reverse lookup (free, no key). One lookup per spot,
@@ -676,23 +705,66 @@ function drawHist() {
   $('#hGraph').setAttribute('aria-label', `${HKEYS[k][0]} over the last ${label}, low ${$('#hMin').textContent}, high ${$('#hMax').textContent}`);
 }
 
-// Level card: pitch (positive nose up) and roll (positive leaning right) from the WiCAN's motion sensor.
-// The bubble goes to the high end of each vial, as in a real level. Full scale is 6° each way.
-function vial(deg) {
-  const ok = !isNaN(deg), d = ok ? Math.max(-6, Math.min(6, deg)) : 0, a = Math.abs(deg);
-  const col = !ok ? 'var(--muted)' : a < 1 ? 'var(--teal)' : a < 3 ? 'var(--amber)' : 'var(--red)';
-  const x = 150 + (d / 6) * 128;
-  return `<rect x="2" y="4" width="296" height="32" rx="16" fill="var(--line)"/>`
-    + `<line x1="134" x2="134" y1="6" y2="34" stroke="var(--muted)" stroke-width="1.5"/><line x1="166" x2="166" y1="6" y2="34" stroke="var(--muted)" stroke-width="1.5"/>`
-    + (ok ? `<circle cx="${x.toFixed(1)}" cy="20" r="13" fill="${col}" fill-opacity=".85"/>` : '');
+// ---- Van tab instruments, inline SVG on a 200 x 200 box: square case with 4 screws, bezel, black face.
+// Angles in degrees, 0 = straight up, clockwise.
+const pt = (r, a) => { const t = (a * Math.PI) / 180; return [(100 + r * Math.sin(t)).toFixed(1), (100 - r * Math.cos(t)).toFixed(1)]; };
+const arc = (r, a, b) => { const [x0, y0] = pt(r, a), [x1, y1] = pt(r, b); return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+const tick = (a, r0, r1, c) => { const [x0, y0] = pt(r0, a), [x1, y1] = pt(r1, a); return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="${c}"/>`; };
+function instCase() {
+  return '<rect x="1" y="1" width="198" height="198" rx="22" class="icase"/>'
+    + [[15, 15, 35], [185, 15, -20], [15, 185, 70], [185, 185, 10]].map(([x, y, r]) =>
+      `<circle cx="${x}" cy="${y}" r="6" class="iscrew"/><path d="M${x - 4} ${y}h8" transform="rotate(${r} ${x} ${y})" class="islot"/>`).join('')
+    + '<circle cx="100" cy="100" r="94" fill="url(#gBez)"/><circle cx="100" cy="100" r="86" class="iface"/>';
+}
+const naFlag = (y) => `<rect x="58" y="${y}" width="84" height="22" rx="3" class="iflag"/><text x="100" y="${y + 16}" class="iflagt">No data</text>`;
+// Round gauge with a 240° sweep. o: min, max, v (NaN = no data), bands [[from, to, 'r'|'a'|'g']], majors [[value, label]],
+// minor step, label on the face, read (text in the window).
+function dial(o) {
+  const A0 = -120, A1 = 120, na = isNaN(o.v);
+  const ang = (v) => A0 + ((Math.max(o.min, Math.min(o.max, v)) - o.min) / (o.max - o.min)) * (A1 - A0);
+  let g = instCase() + `<g class="${na ? 'dim' : ''}">`;
+  for (const [f, t, c] of o.bands) if (t > f) g += `<path d="${arc(78, ang(f), ang(t))}" class="iband ${c}"/>`;
+  for (let v = o.min; v <= o.max + 1e-9; v += o.minor) g += tick(ang(v), 83, 74, 'imin');
+  for (const [v, l] of o.majors) {
+    const [x, y] = pt(58, ang(v));
+    g += tick(ang(v), 83, 68, 'imaj') + `<text x="${x}" y="${(+y + 6).toFixed(1)}" class="inum">${l}</text>`;
+  }
+  g += `<text x="100" y="140" class="ilbl">${o.label}</text></g>`;
+  if (na) return g + naFlag(150) + '<circle cx="100" cy="100" r="8" class="icap"/>';
+  g += `<rect x="64" y="149" width="72" height="26" rx="4" class="iwin"/><text x="100" y="169" class="ival">${o.read}</text>`;
+  return g + `<g transform="rotate(${ang(o.v).toFixed(1)} 100 100)"><path d="M97.4 114 L99 32 L100 24 L101 32 L102.6 114 Z" class="ineedle"/></g>`
+    + '<circle cx="100" cy="100" r="9" class="icap"/>';
+}
+// Attitude indicator. Pitch positive = nose up (horizon moves down), roll positive = leaning right (horizon turns
+// counterclockwise, as in a right bank). 9 px per degree, pitch ladder every 1°, shown to ±8.5°.
+function attitude(p, r) {
+  const na = isNaN(p) || isNaN(r), K = 9;
+  const pc = na ? 0 : Math.max(-8.5, Math.min(8.5, p)), rc = na ? 0 : Math.max(-45, Math.min(45, r));
+  let lad = '';
+  for (let d = -10; d <= 10; d++) {
+    if (!d) continue;
+    const y = 100 - d * K, w = d % 2 ? 7 : 15;
+    lad += `<line x1="${100 - w}" x2="${100 + w}" y1="${y}" y2="${y}" class="ilad"/>`;
+    if (!(d % 2)) lad += `<text x="${100 - w - 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text><text x="${100 + w + 9}" y="${y + 3.5}" class="ilt">${Math.abs(d)}</text>`;
+  }
+  let scale = '';
+  for (const a of [-30, -20, -10, 10, 20, 30]) scale += tick(a, 85, 75, 'iroll');
+  for (const a of [-25, -15, -5, 5, 15, 25]) scale += tick(a, 85, 80, 'iroll m');
+  const card = `<g transform="rotate(${-rc} 100 100)"><g transform="translate(0 ${(pc * K).toFixed(1)})">`
+    + '<rect x="-150" y="-200" width="500" height="300" fill="url(#gSky)"/><rect x="-150" y="100" width="500" height="300" fill="url(#gGnd)"/>'
+    + `<line x1="-150" x2="350" y1="100" y2="100" class="ihor"/>${lad}</g><path d="M100 24 l-6 9 h12 z" class="iptr"/></g>`;
+  // Van seen from behind, fixed, with level bars either side.
+  const van = '<path d="M46 100 H80 M120 100 H154" class="ivan w"/>'
+    + '<path d="M88 106 V92 Q88 85 95 85 H105 Q112 85 112 92 V106 Z M91.5 89 H108.5 V95 H91.5 Z M90 106 v4 M110 106 v4" class="ivan"/>'
+    + '<circle cx="100" cy="100" r="2" class="ivand"/>';
+  return instCase() + `<g clip-path="url(#aiClip)" class="${na ? 'dim' : ''}">${card}${scale}</g>`
+    + '<path d="M100 22 l-6 -8 h12 z" class="iidx"/>' + van + (na ? naFlag(126) : '');
 }
 function renderLevel() {
   const p = num('sensor/Pitch'), r = num('sensor/Roll');
   const st = (S['text_sensor/Level state'] || {}).value || '';
   const calib = st === 'level' || st === 'measuring';
-  // Bubble to the high end: nose up = front high (right), leaning right = left side high (left).
-  $('#pVial').innerHTML = vial(p);
-  $('#rVial').innerHTML = vial(isNaN(r) ? r : -r);
+  $('#ai').innerHTML = attitude(p, r);
   const word = (v, z, pos, neg) => (isNaN(v) ? '--' : Math.abs(v) < 0.2 ? z : `${v > 0 ? pos : neg} ${Math.abs(v).toFixed(1)}°`);
   $('#pTxt').textContent = word(p, 'Level', 'Nose up', 'Nose down');
   $('#rTxt').textContent = word(r, 'Level', 'Leaning right', 'Leaning left');

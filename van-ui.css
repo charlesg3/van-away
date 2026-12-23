@@ -57,7 +57,7 @@ input[type=range]::-moz-range-thumb{width:48px;height:48px;border-radius:50%;bac
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
 .fld input{height:52px;border-radius:12px;border:1px solid var(--btnline);background:var(--btn);color:var(--text);font:16px system-ui,-apple-system,sans-serif;padding:0 14px}
 nav{position:fixed;left:0;right:0;bottom:0;background:#0b0e0d;border-top:1px solid var(--line);padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
-nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:56px;border-radius:12px;color:var(--muted);text-decoration:none;font-size:12px;font-weight:500}
 nav a[aria-current=page]{background:#1c2321;color:#f2f4f3}
 nav svg{width:22px;height:22px}
@@ -97,6 +97,39 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .hgraph .ya{text-anchor:end;font-size:12px;font-weight:600;fill:var(--muted)}
 .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .seg button{min-height:44px;border-radius:12px;font-size:15px}
-/* Level card: two bubble vials */
-.vial{display:grid;gap:4px}.vial svg{width:100%;height:auto;display:block}
-.vlbl{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted)}.vlbl b{font-size:16px;color:var(--text)}
+/* Van tab: aircraft-style instruments in inline SVG (van-ui.js dial and attitude). */
+.inst{width:100%;max-width:200px;height:auto;display:block;margin:0 auto}
+.inst.ai{max-width:260px}
+.icase{fill:#090b0b;stroke:#262d2b;stroke-width:1.5}
+.iscrew{fill:#1f2523;stroke:#3a4340;stroke-width:1}.islot{stroke:#0a0c0c;stroke-width:1.6;stroke-linecap:round}
+.iface{fill:#050606}
+.dim{opacity:.32}
+.iband{fill:none;stroke-width:7}.iband.r{stroke:#e0473c}.iband.a{stroke:#f5b041}.iband.g{stroke:#3fbf7f}
+.imaj{stroke:#f2f4f3;stroke-width:3}.imin{stroke:#f2f4f3;stroke-width:1.4}
+.inst text{font-family:var(--num);font-weight:600;text-anchor:middle;fill:#f2f4f3}
+.inum{font-size:19px}
+.ilbl{font-size:12px;letter-spacing:.16em;text-transform:uppercase;fill:#aab4b0!important}
+.iwin{fill:#000;stroke:#2c3532;stroke-width:1.2}
+.ival{font-size:19px;font-variant-numeric:tabular-nums}
+.ineedle{fill:#f2f4f3;stroke:#000;stroke-width:.8}
+.icap{fill:#1b201f;stroke:#4a5350;stroke-width:1.5}
+.iflag{fill:#e0473c}.inst .iflagt{font-size:13px;letter-spacing:.12em;text-transform:uppercase;fill:#fff}
+.ihor{stroke:#fff;stroke-width:2}.ilad{stroke:#fff;stroke-width:1.6}.inst .ilt{font-size:10px}
+.iroll{stroke:#fff;stroke-width:2.4}.iroll.m{stroke-width:1.4}
+.iptr{fill:#fff}.iidx{fill:#f5b041}
+.ivan{fill:none;stroke:#f5b041;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.ivan.w{stroke-width:4.5}
+.ivand{fill:#f5b041}
+.rd{text-align:center}.rd b{font:600 22px var(--num)}
+.annun{display:grid;place-items:center;width:88px;height:48px;border-radius:6px;background:#0a0d0c;border:2px solid #262d2b;
+  font:700 13px/1.05 var(--num);letter-spacing:.12em;text-transform:uppercase;text-align:center;color:#2f3a36}
+.annun.lit{background:#1d8a4c;border-color:#35c274;color:#eafff2;box-shadow:0 0 14px rgba(63,191,127,.55)}
+.odow{display:flex;align-items:center;gap:8px}
+.odo{display:flex;gap:2px;padding:4px;border-radius:6px;background:#000;border:1px solid #2c3532}
+.odo i{font:600 22px/1 var(--num);font-style:normal;width:19px;padding:4px 0;text-align:center;border-radius:2px;color:#f2f4f3;
+  background:linear-gradient(#050606,#22292a 45%,#22292a 55%,#050606);font-variant-numeric:tabular-nums}
+.odo i.t{color:#111;background:linear-gradient(#9aa3a0,#f2f4f3 45%,#f2f4f3 55%,#9aa3a0)}
+.odo.na{opacity:.32}
+.coord{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 12px;border-radius:8px;background:#000;border:1px solid #2c3532;
+  font:600 22px var(--num);font-variant-numeric:tabular-nums;color:#f2f4f3;letter-spacing:.03em}
+.coord.na{font:14px system-ui,-apple-system,sans-serif;color:var(--muted);letter-spacing:0}
+.mlink{color:var(--amber);font-weight:600;font-size:14px;text-decoration:none}
