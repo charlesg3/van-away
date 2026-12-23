@@ -119,8 +119,8 @@ function shell() {
     </section>
     <section id="p-env" hidden>
       <div class="card">
-        <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub" id="heatSt">heater sensor</div></div>
-          <button id="bHeat" style="padding:0 22px;border-radius:28px">Off</button></div>
+        <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub ic"><span id="heatIc"></span><span id="heatSt">heater sensor</span></div></div>
+          <button id="bHeat" style="padding:0 22px;border-radius:28px">Heater off</button></div>
         <div class="tap outrow" data-h="outside" role="button" tabindex="0" aria-label="Outside temperature history"><span class="caps ic">Outside${HINT}</span><b id="outT">--°F</b></div>
         <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
@@ -476,7 +476,7 @@ function render() {
   const stopTxt = (S['text_sensor/Heater low fuel stop'] || {}).value || '';
   const lowLock = bon('binary_sensor/Heater low fuel lock');
   $('#fuelBanner').hidden = !stopTxt && !lowLock;
-  $('#fuelBanner').textContent = (stopTxt ? stopTxt + '.' : 'Low fuel, engine off.') + ' To start the heater anyway, tap Heat twice within 10 s.';
+  $('#fuelBanner').textContent = (stopTxt ? stopTxt + '.' : 'Low fuel, engine off.') + ' To start the heater anyway, tap Heater off twice within 10 s.';
   const due = bon('binary_sensor/Heater run due'), rd = num('sensor/Heater days since run');
   $('#runBanner').hidden = !due;
   $('#runBanner').textContent = `Heater: run it 15 min (last run ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'} ago).`;
@@ -525,15 +525,24 @@ function render() {
   const outT = outsideF();
   $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
   if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
-  // Status line as on the screens: Heating while the burner runs, Idle when on but not heating.
+  // Status line: what the heater does now (climate action, main unit "Heater state"). The button shows the switch.
+  // On: Heating while the burner runs, Cooling in the fan run after a burn, Idle when on and not burning (in
+  // Thermostat mode the heater stops when the cabin is warm enough and starts again by itself when it cools).
+  // Off: low fuel and fault texts first, then Cooling (fan run after an Off), then Off.
   // Heater fault (main unit "Heater fault"): "Fault: ..." after a failed start (red), "Last fault: ..." for a code
   // the heater still holds with no failed start (amber), "No fault", or empty with no heater status.
   const hf = (S['text_sensor/Heater fault'] || {}).value || '';
   const fNow = /^Fault|locked out/.test(hf), fOld = /^Last fault/.test(hf);
+  const hst = ((S['text_sensor/Heater state'] || {}).value || '').toLowerCase();
+  const burning = h.action === 'HEATING', cooling = h.action === 'FAN' || hst.startsWith('cooling');
   $('#heatSt').textContent = !heating ? (lowLock ? (heatTap ? 'Low fuel. Tap again to start anyway' : 'Low fuel')
       : fNow ? (/locked out/.test(hf) ? hf : `${hf}. Prime fuel, then start`)
-      : fOld ? hf : due ? 'Run 15 min' : '')
-    : h.action === 'HEATING' ? 'Heating' : h.action ? 'Idle' : '';
+      : fOld ? hf : cooling ? 'Cooling' : due ? 'Run 15 min' : h.mode ? 'Off' : '')
+    : burning ? 'Heating' : cooling ? 'Cooling' : h.action ? 'Idle' : '';
+  // Flame: amber while burning, dim while on and not burning, none while off.
+  $('#heatIc').innerHTML = heating ? svg('flame', burning ? 'var(--amber)' : '') : '';
+  $('#heatIc').className = heating && !burning ? 'dim' : '';
+  $('#heatIc').hidden = !heating;
   $('#heatSt').style.color = heating ? '' : lowLock || fNow ? 'var(--red)' : fOld ? 'var(--amber)' : '';
   // Fuel prime: in the van only (the away page has no command topic for it), while the heater is off.
   // First tap arms for 4 s, the second sends. The heater pumps for 30 s, then the main unit stops it.
@@ -542,7 +551,7 @@ function render() {
   bP.className = primeArmed ? 'zone on' : 'zone ghost';
   bP.disabled = priming;
   bP.textContent = priming ? `Priming fuel, ${Math.ceil((primeUntil - Date.now()) / 1000)} s` : primeArmed ? 'Tap again to prime fuel for 30 s' : 'Prime fuel';
-  $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heating' : 'Off');
+  $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heater on' : 'Heater off');
   renderRun(h, heating, lowLock);
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
   // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
@@ -932,7 +941,7 @@ function renderRun(h, heating, lowLock) {
   document.querySelector('#p-env .set').style.opacity = pw && pw !== 'T' ? '.45' : '';
   const left = num('number/Heater time left');
   const timing = left > 0;
-  $('#rtLbl').textContent = timing ? `Turns off in ${durTxt(Math.round(left))}` : !heating && lowLock ? 'Low fuel: start with Heat first' : '';
+  $('#rtLbl').textContent = timing ? `Turns off in ${durTxt(Math.round(left))}` : !heating && lowLock ? 'Low fuel: turn the heater on first' : '';
   $('#rtLbl').style.color = timing ? 'var(--amber)' : '';
   $('#bRtOff').hidden = !timing;
   const sOn = on('switch/Heater scheduled start');
