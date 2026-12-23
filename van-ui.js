@@ -107,6 +107,7 @@ function shell() {
         <div class="card tap" data-h="alt" role="button" tabindex="0" aria-label="Alternator history"><div class="sub ic">${svg('van')}Alternator${HINT}</div><div id="alt" class="mid">-- W</div><div class="sub">Orion XS</div></div>
         <div class="card tap" data-h="loads" role="button" tabindex="0" aria-label="Loads history"><div class="sub ic">${svg('plug')}Loads${HINT}</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
+      <div class="grid2">${[1, 2].map((i) => `<div class="card"><div class="sub ic">${svg('env')}Battery ${i}</div><div id="bt${i}" class="mid">--°F</div><div id="bt${i}s" class="sub">No data</div></div>`).join('')}</div>
     </section>
     <section id="p-water" hidden>
       <div class="grid2">
@@ -266,7 +267,7 @@ const NAMES = {
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
     'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run',
     'Odometer', 'Outside temperature', 'Outside temperature (van)',
-    'Pitch', 'Roll',
+    'Pitch', 'Roll', 'Battery 1 temperature', 'Battery 2 temperature',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
@@ -441,6 +442,15 @@ function render() {
   const sol = num('sensor/Solar'), alt = num('sensor/Alternator');
   $('#sol').textContent = fmt(sol) + ' W'; $('#alt').textContent = fmt(alt) + ' W';
   $('#load').textContent = fmt(num('sensor/Loads')) + ' W';   // main unit sensor Loads, NAN until MPPT and battery are fresh
+  // Battery temperatures (main unit: Battery 1 temperature, Battery 2 temperature, in °C). LiTime blocks charging
+  // below 32 °F and lets it start again above 41 °F (specs.md). NAN when the battery has not answered for 90 s.
+  for (const i of [1, 2]) {
+    const f = cToF(num(`sensor/Battery ${i} temperature`));
+    const [txt, col] = isNaN(f) ? ['No data', ''] : f < 32 ? ['Too cold to charge', 'var(--red)']
+      : f <= 41 ? ['Cold: may not charge until 41°F', 'var(--amber)'] : ['OK to charge', ''];
+    $(`#bt${i}`).textContent = fmt(f) + '°F'; $(`#bt${i}`).style.color = col;
+    $(`#bt${i}s`).textContent = txt; $(`#bt${i}s`).style.color = col;
+  }
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
