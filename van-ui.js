@@ -446,7 +446,7 @@ function render() {
   // below 32 °F and lets it start again above 41 °F (specs.md). NAN when the battery has not answered for 90 s.
   for (const i of [1, 2]) {
     const f = cToF(num(`sensor/Battery ${i} temperature`));
-    const [txt, col] = isNaN(f) ? ['No data', ''] : f < 32 ? ['Too cold to charge', 'var(--red)']
+    const [txt, col] = isNaN(f) ? ['No data', ''] : f < 32 ? ['Too cold', 'var(--red)']
       : f <= 41 ? ['May not charge', 'var(--amber)'] : ['OK to charge', ''];
     $(`#bt${i}`).textContent = fmt(f) + '°F'; $(`#bt${i}`).style.color = col;
     $(`#bt${i}s`).textContent = txt; $(`#bt${i}s`).style.color = col;
