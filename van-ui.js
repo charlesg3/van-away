@@ -300,7 +300,9 @@ function mqttTransport(cfg) {
   };
 }
 
+let linkSt = '';                  // 'ok' while the van's values are live
 function setLink(st) {
+  linkSt = st;
   const dot = $('#link');
   dot.className = 'dot ' + (st === 'ok' ? 'ok' : st === 'bad' ? 'bad' : '');
   dot.title = st === 'ok' ? 'Connected' : st === 'off' ? 'Vincent is offline' : 'Not connected';
@@ -347,8 +349,11 @@ function render() {
   const act = red ? 'light/Roof red' : 'light/Roof white';
   const lvl = on(act) ? Math.round(bri(act) / 2.55) : 0;
   const accent = red ? 'var(--red)' : 'var(--amber)';
-  if (!dragging) $('#lvl').value = lvl;
-  const shown = dragging ? $('#lvl').value : lvl;
+  // After a slider release the page shows the new level until the state agrees or 5 s pass (the MQTT round trip).
+  if (lvlHold && (Date.now() > lvlHold.until || Math.abs(lvl - lvlHold.v) <= 1)) lvlHold = null;
+  const want = lvlHold ? lvlHold.v : lvl;
+  if (!dragging) $('#lvl').value = want;
+  const shown = dragging ? $('#lvl').value : want;
   $('#lvlLbl').textContent = shown + '%';
   $('#lvlLbl').style.color = accent;
   // The thumb centre moves from 28px to (width - 28px). End the fill there, under the thumb.
@@ -463,7 +468,11 @@ function render() {
   const heating = heaterOn();
   const ct = fnum(h.current_temperature), tt = fnum(h.target_temperature);
   $('#cab').textContent = isNaN(ct) ? '--°F' : Math.round(cToF(ct)) + '°F';
-  $('#sp').textContent = isNaN(tt) ? '--°F' : Math.round(cToF(tt)) + '°F';
+  // Set point: the value tapped in (spF) while the van's value agrees with it (within 1 °F: older main unit builds
+  // send whole °C), else the van's value. A tapped value the van has not taken 10 s after the send is dropped.
+  if (!isNaN(spF) && spSent && Date.now() - spSent > SP_HOLD && !(Math.abs(cToF(tt) - spF) < 1)) spF = NaN;
+  const spv = setPoint();
+  $('#sp').textContent = isNaN(spv) ? '--°F' : spv + '°F';
   const outT = outsideF();
   $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
   if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
@@ -604,6 +613,42 @@ function histAway(k, r) {
   }
   return Object.assign({}, base || rec, { s, d, v, t: Math.max(base ? base.t : 0, rec.t) });
 }
+// Live tail for the 24 h graph: the page samples each graph's live value every 30 s while the van's values are live
+// (the value holds until the next change, as on the main unit) and fills the 5 min points after the newest history
+// point with their mean. So the graph runs to now between the history messages (away: every 10 min, hourly on
+// older main unit builds) and between fetches (in the van).
+const LIVE = {};                  // key -> [[epoch s, value]], last 24 h
+function liveTick() {
+  if (linkSt !== 'ok') return;
+  const now = Date.now() / 1000;
+  for (const k of Object.keys(HKEYS)) {
+    const x = HKEYS[k][3]();
+    if (isNaN(x)) continue;
+    const L = LIVE[k] || (LIVE[k] = []);
+    L.push([now, x]);
+    while (L.length && L[0][0] < now - 86400) L.shift();
+  }
+  if (hOpen && hOpen.r === '24h') drawHist();
+}
+function withLive(k, r, data) {
+  const L = LIVE[k];
+  if (r !== '24h' || !L || !L.length || (data && !data.v)) return data;
+  const d = data ? data.d : 300, n = data ? data.v.length : Math.round(86400 / d), now = Date.now() / 1000;
+  const end = Math.max(data ? data.s + n * d : 0, (Math.floor(now / d) + 1) * d), s = end - n * d;
+  const v = new Array(n).fill(null), sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
+  if (data) data.v.forEach((x, i) => { const j = Math.round((data.s + i * d - s) / d); if (x != null && j >= 0 && j < n) v[j] = x; });
+  for (const [t, x] of L) { const j = Math.floor((t - s) / d); if (j >= 0 && j < n) { sum[j] += x; cnt[j]++; } }
+  for (let j = 0; j < n; j++) if (v[j] == null && cnt[j]) v[j] = sum[j] / cnt[j];
+  return Object.assign({}, data || { k }, { s, d, v, t: now, lo: undefined, hi: undefined });
+}
+// In the van: fetch the open 24 h graph again each minute (the main unit's 1 min samples), with no Loading flash.
+async function refreshHist() {
+  if (!hOpen || AWAY || hOpen.r !== '24h' || hOpen.state !== 'ok') return;
+  const my = hSeq, d = await T.history(hOpen.k, hOpen.r);
+  if (d && hOpen && my === hSeq) { hOpen.data = d; drawHist(); }
+}
+setInterval(liveTick, 30000);
+setInterval(refreshHist, 60000);
 let hOpen = null;                 // {k, r} while the sheet is open
 let hSeq = 0;
 const hFmt = (v, k) => (v == null || isNaN(v) ? '--' : Math.round(v) + (HKEYS[k][1] === 'W' ? ' W' : HKEYS[k][1]));
@@ -615,6 +660,7 @@ function openHist(k) {
   document.body.style.overflow = 'hidden';
   loadHist();
   $('#hClose').focus();
+  liveTick();
 }
 function closeHist() {
   hOpen = null;
@@ -667,7 +713,8 @@ function hTicks(r, t0, t1) {
 }
 function drawHist() {
   if (!hOpen) return;
-  const { k, r, data, state } = hOpen;
+  const { k, r } = hOpen, data = withLive(k, r, hOpen.data);
+  const state = hOpen.state !== 'load' && data && data.v ? 'ok' : hOpen.state;
   const [, unit, , live, fixed] = HKEYS[k];
   document.querySelectorAll('.seg button').forEach((b) => {
     const on = b.dataset.r === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
@@ -681,7 +728,7 @@ function drawHist() {
   const msg = $('#hMsg');
   msg.hidden = !(state !== 'ok' || vals.length === 0);
   msg.textContent = state === 'load' ? 'Loading…' : state === 'down' ? 'Main unit not reachable' : state === 'wait'
-    ? 'No history from Vincent yet. He sends it once an hour while online.' : 'No history yet';
+    ? 'No history from Vincent yet. He sends it while online.' : 'No history yet';
   $('#hMin').textContent = vals.length ? hFmt(Math.min(...lo.filter((x) => x != null)), k) : '--';
   $('#hMax').textContent = vals.length ? hFmt(Math.max(...hi.filter((x) => x != null)), k) : '--';
   if (!data || !vals.length) { $('#hGraph').innerHTML = ''; return; }
@@ -818,6 +865,12 @@ function ago(s) {
 }
 
 let heatTap = false, heatTapTimer = 0;
+// Heater set point taps: the page shows the new value at once and sends it 400 ms after the last tap, so a run of
+// taps is one publish (EMQX takes at most 10 publishes/s from one client). spSent: when it went out, 0 = waiting.
+const SP_HOLD = 10000;
+let spF = NaN, spSent = 0, spTimer = 0;
+const setPoint = () => { if (!isNaN(spF)) return spF; const tt = fnum((S['climate/Heater'] || {}).target_temperature); return isNaN(tt) ? NaN : Math.round(cToF(tt)); };
+let lvlHold = null;               // {v: roof level %, until: ms} after a slider release
 let primeArmed = false, primeTimer = 0, primeUntil = 0;
 let lvlArm = '', lvlTimer = 0;
 let dragging = false, armed = false, armTimer = 0, leftSeen = NaN, leftAt = 0, lastMin = -1;
@@ -829,6 +882,7 @@ function wire() {
   lvl.addEventListener('change', () => {
     dragging = false;
     const v = +lvl.value, name = on('light/Roof red') ? 'Roof red' : 'Roof white';
+    lvlHold = { v, until: Date.now() + 5000 }; setTimeout(schedule, 5100); schedule();
     v <= 0 ? T.light(name, false) : T.light(name, true, Math.round(v * 2.55));
   });
   const level = () => Math.max(1, Math.round(bri(on('light/Roof red') ? 'light/Roof red' : 'light/Roof white') || 128));
@@ -848,8 +902,14 @@ function wire() {
     }
     T.heater({ mode: isOn ? 'OFF' : 'HEAT' });
   };
-  const step = (d) => { const tt = fnum((S['climate/Heater'] || {}).target_temperature); if (isNaN(tt)) return;
-    T.heater({ target: fToC(Math.round(cToF(tt)) + d) }); };
+  // Heater limits 40 to 99 °F (velit_heater.h).
+  const step = (d) => {
+    const base = setPoint(); if (isNaN(base)) return;
+    spF = Math.max(40, Math.min(99, base + d)); spSent = 0;
+    clearTimeout(spTimer);
+    spTimer = setTimeout(() => { spSent = Date.now(); T.heater({ target: fToC(spF) }); setTimeout(schedule, SP_HOLD + 100); }, 400);
+    render();
+  };
   $('#bDump').onclick = () => {
     const isOpen = !!S['binary_sensor/Grey dump open'] && S['binary_sensor/Grey dump open'].value === true;
     if (isOpen) { T.dump(false); return; }
