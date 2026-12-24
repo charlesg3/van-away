@@ -27,6 +27,7 @@ const ICON = {
   level: '<rect x="2" y="8" width="20" height="8" rx="4"/><circle cx="12" cy="12" r="2"/><path d="M8 8v8M16 8v8"/>',
   graph: '<path d="M3 17l5-5 4 4 8-8M15 8h5v5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
   alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/>',
 };
@@ -129,6 +130,8 @@ function shell() {
         <button id="bPrime" class="zone ghost" hidden>Prime fuel</button>
       </div>
       <div class="card" id="runCard" hidden>
+        <button id="runTog" class="advtog" aria-expanded="false" aria-controls="runBody"><span class="caps">Advanced</span><span id="runSum" class="sub"></span><span id="runChev" class="chev">${svg('chev')}</span></button>
+        <div id="runBody" hidden>
         <div class="row" style="align-items:center"><div class="caps ic">${svg('flame')}Power</div><div id="pwLbl" class="sub"></div></div>
         <div class="seg s6" role="group" aria-label="Heater power" id="pwSeg">${PW.map(([p, l]) => `<button data-pw="${p}" aria-label="${p === 'T' ? 'Auto, thermostat' : 'Fixed power ' + p}">${l}</button>`).join('')}</div>
         <div class="sub">Auto holds the set point. 1 to 5 run at a fixed power, 5 is high.</div>
@@ -139,6 +142,7 @@ function shell() {
         <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
         <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
+        </div>
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
@@ -936,6 +940,8 @@ function ago(s) {
 // Heater run modes card. Shown once the main unit sends "Heater time left" (builds from 2026-12-23 on).
 // A tapped power or start shows at once and holds until the van's state agrees or 10 s pass.
 let pwWant = null, sdWant = 120, ssEdit = false;
+let advOpen = false;
+try { advOpen = localStorage.getItem('van.adv') === '1'; } catch (_) {}
 function renderRun(h, heating, lowLock) {
   const card = $('#runCard');
   card.hidden = !S['number/Heater time left'];
@@ -957,6 +963,12 @@ function renderRun(h, heating, lowLock) {
   const sOn = on('switch/Heater scheduled start');
   const nx = (S['text_sensor/Heater next start'] || {}).value || '';
   $('#ssLbl').textContent = nx || 'Off';
+  // Collapsed summary: only what is set away from normal, so a timer or a fixed power is never hidden.
+  const sum = [pw && pw !== 'T' ? `Power ${pw}` : '', timing ? `Off in ${durTxt(Math.round(left))}` : '', sOn ? 'Start set' : ''].filter(Boolean).join(' · ');
+  $('#runSum').textContent = sum;
+  $('#runBody').hidden = !advOpen;
+  $('#runTog').setAttribute('aria-expanded', advOpen);
+  $('#runChev').classList.toggle('open', advOpen);
   $('#ssLbl').style.color = sOn ? 'var(--amber)' : /^Skipped/.test(nx) ? 'var(--red)' : '';
   $('#bSsOff').hidden = !sOn;
   // In the van the page has the set time and run time; away it keeps the last ones tapped here.
@@ -1036,7 +1048,8 @@ function wire() {
   $('#bLvlClr').onclick = () => lvlTap('clr');
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
-  // Heater run modes
+  // Heater run modes, behind "Advanced" (owner, 2026-12-23). Open or closed is remembered on this device.
+  $('#runTog').onclick = () => { advOpen = !advOpen; try { localStorage.setItem('van.adv', advOpen ? '1' : ''); } catch (_) {} render(); };
   document.querySelectorAll('#pwSeg button').forEach((b) => {
     b.onclick = () => { pwWant = { p: b.dataset.pw, until: Date.now() + 10000 }; T.power(b.dataset.pw, false); render(); setTimeout(schedule, 10100); };
   });
