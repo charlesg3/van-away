@@ -86,7 +86,7 @@ function shell() {
   <div id="banner" class="banner" hidden></div>
   <div id="fuelBanner" class="banner warn" role="status" hidden></div>
   <div id="runBanner" class="banner warn" role="status" hidden></div>
-  <main>
+  <main id="pages">
     <section id="p-light">
       <div class="card">
         <div class="row"><div><div class="caps ic">${svg('light')}Roof</div><div id="modeLbl" style="color:var(--soft)">Warm white</div></div>
@@ -120,7 +120,7 @@ function shell() {
         <div class="sub" id="dumpNote"></div></div>
     </section>
     <section id="p-env" hidden>
-      <div class="card">
+      <div class="col" id="heatCol"><div class="card">
         <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub ic"><span id="heatIc"></span><span id="heatSt">heater sensor</span></div></div>
           <div class="hcol"><button id="bHeat" style="padding:0 22px;border-radius:28px">Heater off</button>
             <button id="runTog" class="advlink" aria-expanded="false" aria-controls="runCard" hidden>Advanced<span id="runChev" class="chev">${svg('chev')}</span></button>
@@ -142,11 +142,11 @@ function shell() {
         <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
         <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
-      </div>
-      <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
-      <div class="card days" id="fc"></div>
-      <div class="sub" id="loc"></div>
-      <button id="bSignOut" class="ghost" hidden>Sign out of the away page</button>
+      </div></div>
+      <div class="card" id="fhCard"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
+      <div class="col" id="fcCol"><div class="card days" id="fc"></div>
+      <div class="col locrow"><div class="sub" id="loc"></div>
+      <button id="bSignOut" class="ghost" hidden>Sign out<span class="long"> of the away page</span></button></div></div>
     </section>
     <section id="p-van" hidden>
       <div class="card" id="lvlCard">
@@ -156,7 +156,7 @@ function shell() {
           <div><svg id="tR" class="inst" viewBox="0 0 200 200" role="img" aria-label="Left to right tilt"></svg><div class="sub">Left / right</div><b id="rTxt">--</b></div></div>
         <div class="grid2" id="lvlBtns" hidden><button id="bLvlSet" class="zone ghost">Set as level</button><button id="bLvlClr" class="zone ghost">Clear</button></div>
       </div>
-      <div class="card">
+      <div class="card" id="engCard">
         <div class="row" style="align-items:center"><div class="caps ic">${svg('van')}Engine</div><div id="vehAge" class="sub">--</div></div>
         <div class="grid2"><svg id="gFuel" class="inst" viewBox="0 0 200 200" role="img" aria-label="Fuel"></svg><svg id="gVolt" class="inst" viewBox="0 0 200 200" role="img" aria-label="Starter battery"></svg></div>
         <div id="vehLast" class="sub" style="text-align:center" hidden></div>
@@ -189,17 +189,20 @@ function shell() {
   document.body.prepend(root);
 }
 
+// Wide layout (laptop or large screen): every page shows at once in a 3 by 3 grid and the tab bar is hidden.
+// Keep this query the same as the one in van-ui.css.
+const WIDE = window.matchMedia('(min-width: 1100px) and (min-height: 600px)');
 function show() {
   // A home screen app opens without a hash, so fall back to the last page shown on this phone.
   let id = location.hash.slice(1);
   if (!PAGES.some((p) => p[0] === id)) { try { id = localStorage.getItem('van.page') || ''; } catch (_) { id = ''; } }
   const page = PAGES.find((p) => p[0] === id) || PAGES[0];
   try { localStorage.setItem('van.page', page[0]); } catch (_) {}
-  for (const [p] of PAGES) $('#p-' + p).hidden = p !== page[0];
+  for (const [p] of PAGES) $('#p-' + p).hidden = !WIDE.matches && p !== page[0];
   document.querySelectorAll('nav a').forEach((a) => {
     if (a.dataset.p === page[0]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  $('#title').textContent = page[1];
+  $('#title').textContent = WIDE.matches ? 'Overview' : page[1];
   render();
 }
 
@@ -1064,6 +1067,7 @@ function wire() {
   };
   $('#bSsOff').onclick = () => T.startOff();
   window.addEventListener('hashchange', show);
+  if (WIDE.addEventListener) WIDE.addEventListener('change', show); else WIDE.addListener(show);
   document.querySelectorAll('[data-h]').forEach((el) => {
     el.addEventListener('click', () => openHist(el.dataset.h));
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHist(el.dataset.h); } });
