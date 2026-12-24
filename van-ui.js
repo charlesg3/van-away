@@ -122,7 +122,9 @@ function shell() {
     <section id="p-env" hidden>
       <div class="card">
         <div class="row" style="align-items:center"><div class="tap" data-h="cabin" role="button" tabindex="0" aria-label="Cabin temperature history"><div class="caps ic">${svg('env')}Cabin${HINT}</div><div id="cab" class="big">--°F</div><div class="sub ic"><span id="heatIc"></span><span id="heatSt">heater sensor</span></div></div>
-          <button id="bHeat" style="padding:0 22px;border-radius:28px">Heater off</button></div>
+          <div class="hcol"><button id="bHeat" style="padding:0 22px;border-radius:28px">Heater off</button>
+            <button id="runTog" class="advlink" aria-expanded="false" aria-controls="runCard" hidden>Advanced<span id="runChev" class="chev">${svg('chev')}</span></button>
+            <div id="runSum" class="sub advsum"></div></div></div>
         <div class="tap outrow" data-h="outside" role="button" tabindex="0" aria-label="Outside temperature history"><span class="caps ic">Outside${HINT}</span><b id="outT">--°F</b></div>
         <div class="set"><button id="bDown" aria-label="Lower set point">−</button>
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
@@ -130,8 +132,6 @@ function shell() {
         <button id="bPrime" class="zone ghost" hidden>Prime fuel</button>
       </div>
       <div class="card" id="runCard" hidden>
-        <button id="runTog" class="advtog" aria-expanded="false" aria-controls="runBody"><span class="caps">Advanced</span><span id="runSum" class="sub"></span><span id="runChev" class="chev">${svg('chev')}</span></button>
-        <div id="runBody" hidden>
         <div class="row" style="align-items:center"><div class="caps ic">${svg('flame')}Power</div><div id="pwLbl" class="sub"></div></div>
         <div class="seg s6" role="group" aria-label="Heater power" id="pwSeg">${PW.map(([p, l]) => `<button data-pw="${p}" aria-label="${p === 'T' ? 'Auto, thermostat' : 'Fixed power ' + p}">${l}</button>`).join('')}</div>
         <div class="sub">Auto holds the set point. 1 to 5 run at a fixed power, 5 is high.</div>
@@ -142,7 +142,6 @@ function shell() {
         <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
         <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
-        </div>
       </div>
       <div class="card"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="card days" id="fc"></div>
@@ -943,9 +942,10 @@ let pwWant = null, sdWant = 120, ssEdit = false;
 let advOpen = false;
 try { advOpen = localStorage.getItem('van.adv') === '1'; } catch (_) {}
 function renderRun(h, heating, lowLock) {
-  const card = $('#runCard');
-  card.hidden = !S['number/Heater time left'];
-  if (card.hidden) return;
+  const card = $('#runCard'), have = !!S['number/Heater time left'];
+  $('#runTog').hidden = !have;
+  card.hidden = !have || !advOpen;
+  if (!have) { $('#runSum').textContent = ''; return; }
   const pv = !h.custom_preset ? '' : h.custom_preset === 'Thermostat' ? 'T' : h.custom_fan_mode || '';
   if (pwWant && (pwWant.p === pv || Date.now() > pwWant.until)) pwWant = null;
   const pw = pwWant ? pwWant.p : pv;
@@ -966,7 +966,6 @@ function renderRun(h, heating, lowLock) {
   // Collapsed summary: only what is set away from normal, so a timer or a fixed power is never hidden.
   const sum = [pw && pw !== 'T' ? `Power ${pw}` : '', timing ? `Off in ${durTxt(Math.round(left))}` : '', sOn ? 'Start set' : ''].filter(Boolean).join(' · ');
   $('#runSum').textContent = sum;
-  $('#runBody').hidden = !advOpen;
   $('#runTog').setAttribute('aria-expanded', advOpen);
   $('#runChev').classList.toggle('open', advOpen);
   $('#ssLbl').style.color = sOn ? 'var(--amber)' : /^Skipped/.test(nx) ? 'var(--red)' : '';

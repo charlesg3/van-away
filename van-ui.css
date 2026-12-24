@@ -137,9 +137,10 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .mlink{color:var(--amber);font-weight:600;font-size:14px;text-decoration:none}
 /* Heater status flame: block box so it centres on the 12 px text, a hair lower for the flame shape, closer to the text */
 #heatIc{display:flex;margin-right:-3px}#heatIc svg{width:14px;height:14px;transform:translateY(1px)}
-/* Heater "Advanced" header: the whole row toggles the run modes. Summary in amber when something is set. */
-.advtog{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:0;padding:4px 0;min-height:44px;color:inherit;text-align:left;cursor:pointer}
-.advtog .sub{flex:1;text-align:right;color:var(--amber)}
-.advtog .chev svg{width:16px;height:16px;display:block;transition:transform .15s}
-.advtog .chev.open svg{transform:rotate(90deg)}
-#runBody{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+/* Heater "Advanced" link under the Heater button; the run modes card shows below when open. Summary in amber. */
+.hcol{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.advlink{display:flex;align-items:center;gap:4px;background:transparent;border:0;padding:6px 4px;min-height:36px;color:var(--muted);font-size:13px;cursor:pointer}
+.advlink .chev svg{width:14px;height:14px;display:block;transition:transform .15s}
+.advlink .chev.open svg{transform:rotate(90deg)}
+.advsum{color:var(--amber);text-align:right;max-width:15em}
+.advsum:empty{display:none}
