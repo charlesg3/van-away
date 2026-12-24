@@ -5,7 +5,9 @@
 // Entity ids are "<domain>/<name>", matching the names in main-unit.yaml.
 const S = {};                       // latest state per entity id
 const $ = (q) => document.querySelector(q);
-const BANK_AH = 320;
+// Bank wiring (specs.md): 2 x 320 Ah in parallel at 12 V now; 320 Ah at 24 V after the change to 2S.
+const BANK_AH = 640;
+const BANK_V = 12;
 const BANK_KWH = 8.2;              // nominal, the same figure as the galley screen (bank_kwh)
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -98,7 +100,7 @@ function shell() {
     </section>
     <section id="p-energy" hidden>
       <div class="card tap" data-h="soc" role="button" tabindex="0" aria-label="Battery history">
-        <div class="row"><div><div class="caps ic">${svg('energy')}Battery, ${BANK_AH} Ah, 24 V${HINT}</div><div id="chg" style="color:var(--teal);font-weight:600">--</div></div>
+        <div class="row"><div><div class="caps ic">${svg('energy')}Battery, ${BANK_AH} Ah, ${BANK_V} V${HINT}</div><div id="chg" style="color:var(--teal);font-weight:600">--</div></div>
           <div id="soc" class="big">--%</div></div>
         <div class="bar"><i id="socBar"></i></div>
         <div class="row" style="align-items:center"><div id="ttl" style="color:var(--soft)"></div><div id="bank" class="sub" style="text-align:right"></div></div>
@@ -150,7 +152,7 @@ function shell() {
     </section>
     <section id="p-van" hidden>
       <div class="card" id="lvlCard">
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div id="tiltAge" class="sub"></div></div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('level')}Level</div><div class="lvr"><div id="tiltAge" class="sub"></div><button id="bLive" class="pill" hidden aria-pressed="false" title="Read the tilt about once a second for 15 min">Live</button></div></div>
         <div id="tiltMsg" class="sub" hidden style="text-align:center"></div>
         <div class="grid2 rd"><div><svg id="tP" class="inst" viewBox="0 0 200 200" role="img" aria-label="Front to back tilt"></svg><div class="sub">Front / back</div><b id="pTxt">--</b></div>
           <div><svg id="tR" class="inst" viewBox="0 0 200 200" role="img" aria-label="Left to right tilt"></svg><div class="sub">Left / right</div><b id="rTxt">--</b></div></div>
@@ -241,6 +243,7 @@ function localTransport() {
     dump: (open) => post(`/switch/Grey%20dump/${open ? 'turn_on' : 'turn_off'}`),
     prime: () => post('/button/Heater%20prime%20fuel/press'),
     level: (set) => post('/button/' + encodeURIComponent(set ? 'Level: set here' : 'Level: clear') + '/press'),
+    live: (on) => post(`/switch/Leveling%20fast%20poll/${on ? 'turn_on' : 'turn_off'}`),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
     // Heater run modes (main unit: Heater time left, Heater start time, Heater start run for, Heater scheduled start).
     run: (m) => post(`/number/Heater%20time%20left/set?value=${m}`),
@@ -343,6 +346,7 @@ function mqttTransport(cfg) {
     toggle: (name) => pub(`light/${oid(name)}/command`, JSON.stringify({ state: on('light/' + name) ? 'OFF' : 'ON' })),
     dump: (open) => pub('switch/grey_dump/command', open ? 'ON' : 'OFF'),
     prime: () => {},   // no command topic away (the button is hidden there)
+    live: () => {},    // no command topic away (the Live toggle is hidden there)
     level: () => {},   // the same: in the van only
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
     // Heater run modes: text commands on the heater mode topic (main unit script heater_cmd). The away login may
@@ -713,7 +717,7 @@ function withLive(k, r, data) {
   const v = new Array(n).fill(null), sum = new Array(n).fill(0), cnt = new Array(n).fill(0);
   if (data) data.v.forEach((x, i) => { const j = Math.round((data.s + i * d - s) / d); if (x != null && j >= 0 && j < n) v[j] = x; });
   for (const [t, x] of L) { const j = Math.floor((t - s) / d); if (j >= 0 && j < n) { sum[j] += x; cnt[j]++; } }
-  for (let j = 0; j < n; j++) if (v[j] == null && cnt[j]) v[j] = sum[j] / cnt[j];
+  for (let j = 0; j < n; j++) if (cnt[j]) v[j] = sum[j] / cnt[j];   // live readings win: they are newer than the samples
   return Object.assign({}, data || { k }, { s, d, v, t: now, lo: undefined, hi: undefined });
 }
 // In the van: fetch the open 24 h graph again each minute (the main unit's 1 min samples), with no Loading flash.
@@ -804,8 +808,10 @@ function drawHist() {
   msg.hidden = !(state !== 'ok' || vals.length === 0);
   msg.textContent = state === 'load' ? 'Loading…' : state === 'down' ? 'Main unit not reachable' : state === 'wait'
     ? 'No history from Vincent yet. He sends it while online.' : 'No history yet';
-  $('#hMin').textContent = vals.length ? hFmt(Math.min(...lo.filter((x) => x != null)), k) : '--';
-  $('#hMax').textContent = vals.length ? hFmt(Math.max(...hi.filter((x) => x != null)), k) : '--';
+  // Low and High include the Now value: every range ends now, so Now can never be outside them.
+  const nowV = live(), ext = isNaN(nowV) ? [] : [nowV];
+  $('#hMin').textContent = vals.length ? hFmt(Math.min(...lo.filter((x) => x != null), ...ext), k) : '--';
+  $('#hMax').textContent = vals.length ? hFmt(Math.max(...hi.filter((x) => x != null), ...ext), k) : '--';
   if (!data || !vals.length) { $('#hGraph').innerHTML = ''; return; }
   // Y scale: 0 to 100 for %, else the data range with a margin; watts start at 0.
   let ymin, ymax;
@@ -893,6 +899,9 @@ function tiltDial(v, kind) {
   const na = isNaN(v), X = 5, dir = kind === 'p' ? -1 : 1;
   const a = na ? 0 : dir * X * Math.max(-10, Math.min(10, v));
   let g = instCase() + `<g class="${na ? 'dim' : ''}">`;
+  // Colour bands under each scale, the same guide as the readout: green under 1°, amber 1 to 3°, red 3 to 10°.
+  const TB = [[-10, -3, 'r'], [-3, -1, 'a'], [-1, 1, 'g'], [1, 3, 'a'], [3, 10, 'r']];
+  for (const side of [90, -90]) for (const [f, t, c] of TB) g += `<path d="${arc(80, side + f * X, side + t * X)}" class="iband ${c}"/>`;
   for (const side of [90, -90]) {
     for (let d = -10; d <= 10; d++) if (d) g += tick(side + d * X, 84, d % 5 ? 78 : 72, d % 5 ? 'imin' : 'imaj');
     for (const d of [-10, -5, 5, 10]) { const [x, y] = pt(63, side + d * X); g += `<text x="${x}" y="${(+y + 5).toFixed(1)}" class="inum s">${Math.abs(d)}</text>`; }
@@ -922,6 +931,11 @@ function renderLevel() {
   $('#tiltMsg').hidden = !msg; $('#tiltMsg').textContent = msg;
   const t = Date.parse((S['text_sensor/Tilt time'] || {}).value || '') / 1000, age = Date.now() / 1000 - t;
   $('#tiltAge').textContent = isNaN(t) ? (isNaN(p) ? 'No reading yet' : '') : age >= 90 ? 'Last r' + ago(age).slice(1) : '';
+  // Live (switch "Leveling fast poll": tilt read about once a second, off after 15 min). In the van only: the switch
+  // has no MQTT topics, and the away login could not send its command. Shown once the switch is in the state.
+  const lv = S['switch/Leveling fast poll'], live = on('switch/Leveling fast poll');
+  $('#bLive').hidden = !!AWAY || !lv;
+  $('#bLive').classList.toggle('on', live); $('#bLive').setAttribute('aria-pressed', live);
   // Set as level: in the van only. First tap arms for 4 s, the second sends.
   $('#lvlBtns').hidden = !!AWAY || isNaN(p);
   $('#bLvlSet').className = lvlArm === 'set' ? 'zone on' : 'zone ghost';
@@ -1048,6 +1062,7 @@ function wire() {
   };
   $('#bLvlSet').onclick = () => lvlTap('set');
   $('#bLvlClr').onclick = () => lvlTap('clr');
+  $('#bLive').onclick = () => T.live(!on('switch/Leveling fast poll'));
   $('#bDown').onclick = () => step(-1);
   $('#bUp').onclick = () => step(1);
   // Heater run modes, behind "Advanced" (owner, 2026-12-23). Open or closed is remembered on this device.

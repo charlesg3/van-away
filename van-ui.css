@@ -121,6 +121,13 @@ button.icon{min-height:44px;width:44px;padding:0;display:grid;place-items:center
 .inum.s{paint-order:stroke;stroke:#050606;stroke-width:4px}
 .ivb{fill:#2b3331;stroke:#f2f4f3;stroke-width:2.5;stroke-linejoin:round}.ivw{fill:#0c1514;stroke:#9fb3ad;stroke-width:1.2}
 .ivl{stroke:#f2f4f3;stroke-width:3;stroke-linecap:round}.ivt{fill:#111;stroke:#f2f4f3;stroke-width:2}
+/* Level card: age and the Live toggle (switch "Leveling fast poll") on the right of the title */
+.lvr{display:flex;align-items:center;gap:10px;min-width:0}
+/* Negative block margin: the toggle does not make the title row (and the card) taller */
+button.pill{min-height:30px;margin:-7px 0;padding:0 12px 0 10px;border-radius:15px;font-size:13px;white-space:nowrap;flex-shrink:0;display:inline-flex;align-items:center;gap:6px;background:transparent}
+button.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+button.pill.on{background:var(--onbg);border-color:var(--online);color:var(--ontext)}
+button.pill.on::before{background:var(--amber)}
 .rd{text-align:center}.rd .sub{margin-top:4px}.rd b{font:600 22px var(--num)}.rd b.g{color:var(--teal)}.rd b.a{color:var(--amber)}.rd b.r{color:var(--red)}
 .annun{display:grid;place-items:center;width:88px;height:48px;border-radius:6px;background:#0a0d0c;border:2px solid #262d2b;
   font:700 13px/1.05 var(--num);letter-spacing:.12em;text-transform:uppercase;text-align:center;color:#2f3a36}
