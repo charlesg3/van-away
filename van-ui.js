@@ -6,8 +6,8 @@
 const S = {};                       // latest state per entity id
 const $ = (q) => document.querySelector(q);
 // Bank wiring (specs.md): 2 x 320 Ah in parallel at 12 V now; 320 Ah at 24 V after the change to 2S.
-const BANK_AH = 640;
-const BANK_V = 12;
+const BANK_AH = 320;
+const BANK_V = 24;
 const BANK_KWH = 8.2;              // nominal, the same figure as the galley screen (bank_kwh)
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -32,6 +32,7 @@ const ICON = {
   chev: '<path d="M9 6l6 6-6 6"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
   alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/>',
+  fridge: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M12 7v12M8 4h8M7 11h2M15 11h2"/>',
 };
 // Battery outline filled to the state of charge. A bolt shows while charging.
 function battery(soc, charging) {
@@ -111,6 +112,7 @@ function shell() {
         <div class="card tap" data-h="loads" role="button" tabindex="0" aria-label="Loads history"><div class="sub ic">${svg('plug')}Loads${HINT}</div><div id="load" class="mid">-- W</div><div class="sub">estimated</div></div>
       </div>
       <div class="grid2">${[1, 2].map((i) => `<div class="card"><div class="sub ic">${svg('env')}Battery ${i}</div><div id="bt${i}" class="mid">--°F</div><div id="bt${i}s" class="sub">No data</div></div>`).join('')}</div>
+      <div class="card"><div class="row" style="align-items:center"><div class="sub ic">${svg('energy')}Balance</div><div><span id="imb" class="mid">-- V</span> <span id="imbs" class="sub"></span></div></div></div>
     </section>
     <section id="p-water" hidden>
       <div class="grid2">
@@ -144,6 +146,10 @@ function shell() {
         <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
         <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
+      </div>
+      <div class="card" id="frCard" hidden>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('fridge')}Fridge</div><div class="lvr"><span id="frA" class="sub" style="white-space:nowrap" title="Fridge current, last hour average"></span><span id="frSt" class="sub" style="white-space:nowrap"></span><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
+        <div class="grid2">${[1, 2].map((i) => `<div style="white-space:nowrap"><div class="sub">Zone ${i}</div><span id="fz${i}" class="mid">--°F</span> <span id="fs${i}" class="sub">set --°</span></div>`).join('')}</div>
       </div></div>
       <div class="card" id="fhCard"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="col" id="fcCol"><div class="card days" id="fc"></div>
@@ -244,6 +250,7 @@ function localTransport() {
     prime: () => post('/button/Heater%20prime%20fuel/press'),
     level: (set) => post('/button/' + encodeURIComponent(set ? 'Level: set here' : 'Level: clear') + '/press'),
     live: (on) => post(`/switch/Leveling%20fast%20poll/${on ? 'turn_on' : 'turn_off'}`),
+    fridge: (on) => post(`/switch/Fridge/${on ? 'turn_on' : 'turn_off'}`),
     heater: (o) => post('/climate/Heater/set?' + (o.mode ? 'mode=' + o.mode : 'target_temperature=' + o.target.toFixed(2))),
     // Heater run modes (main unit: Heater time left, Heater start time, Heater start run for, Heater scheduled start).
     run: (m) => post(`/number/Heater%20time%20left/set?value=${m}`),
@@ -276,15 +283,16 @@ const NAMES = {
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
     'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run',
     'Odometer', 'Outside temperature', 'Outside temperature (van)',
-    'Pitch', 'Roll', 'Battery 1 temperature', 'Battery 2 temperature',
+    'Pitch', 'Roll', 'Battery 1 temperature', 'Battery 2 temperature', 'Battery imbalance',
+    'Fridge zone 1', 'Fridge zone 2', 'Fridge current (hour avg)',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due'],
   text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state',
     'Heater next start'],
-  number: ['Van latitude', 'Van longitude', 'Dump time', 'Heater time left'],
-  switch: ['Heater scheduled start'],
+  number: ['Van latitude', 'Van longitude', 'Dump time', 'Heater time left', 'Fridge zone 1 set', 'Fridge zone 2 set'],
+  switch: ['Heater scheduled start', 'Fridge'],
   climate: ['Heater'],
 };
 const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -348,6 +356,8 @@ function mqttTransport(cfg) {
     prime: () => {},   // no command topic away (the button is hidden there)
     live: () => {},    // no command topic away (the Live toggle is hidden there)
     level: () => {},   // the same: in the van only
+    // Fridge on and off: a text command on the heater mode topic too (main unit script heater_cmd).
+    fridge: (on) => pub('climate/heater/mode/command', on ? 'FRIDGE ON' : 'FRIDGE OFF'),
     heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
     // Heater run modes: text commands on the heater mode topic (main unit script heater_cmd). The away login may
     // publish only on the heater mode and target topics.
@@ -461,6 +471,12 @@ function render() {
     $(`#bt${i}`).textContent = fmt(f) + '°F'; $(`#bt${i}`).style.color = col;
     $(`#bt${i}s`).textContent = txt; $(`#bt${i}s`).style.color = col;
   }
+  // Battery imbalance (main unit): top half minus bottom half of the 2S bank, from the SmartShunt midpoint. Amber over
+  // 0.2 V (ESTIMATE: about 1.5% of a 13.2 V half; Victron's default midpoint alarm is 2%).
+  const imb = num('sensor/Battery imbalance');
+  $('#imb').textContent = isNaN(imb) ? '-- V' : Math.abs(imb).toFixed(2) + ' V';
+  $('#imb').style.color = !isNaN(imb) && Math.abs(imb) > 0.2 ? 'var(--amber)' : '';
+  $('#imbs').textContent = isNaN(imb) ? '' : Math.abs(imb) > 0.2 ? 'Check' : 'OK';
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
@@ -573,6 +589,7 @@ function render() {
   bP.textContent = priming ? `Priming fuel, ${Math.ceil((primeUntil - Date.now()) / 1000)} s` : primeArmed ? 'Tap again to prime fuel for 30 s' : 'Prime fuel';
   $('#bHeat').innerHTML = svg('flame') + (heating ? 'Heater on' : 'Heater off');
   renderRun(h, heating, lowLock);
+  renderFridge();
   $('#bHeat').classList.toggle('on', !!heating); $('#bHeat').setAttribute('aria-pressed', !!heating);
   // 5 days, as on the screens' forecast page: Today (Tonight from sunset to 1 h before sunrise), Tomorrow, weekdays.
   const dow = num('sensor/Forecast day of week');
@@ -955,6 +972,33 @@ function ago(s) {
 
 // Heater run modes card. Shown once the main unit sends "Heater time left" (builds from 2026-12-23 on).
 // A tapped power or start shows at once and holds until the van's state agrees or 10 s pass.
+// Fridge card (main unit dometic_cfx_ble, Dometic CFX3 75DZ over Bluetooth). Shown once the Fridge switch state
+// arrives. Away page: only the switch, the zone temperatures and the set points come over MQTT, so there is no zone
+// power, lid or compressor; the card shows what it has. "x.x A avg": Fridge current (hour avg), updated once an hour. Values are °F. Off takes two taps (the first arms for 4 s),
+// On one.
+let frArmed = false, frTimer = 0;
+function renderFridge() {
+  const sw = S['switch/Fridge'];
+  $('#frCard').hidden = !sw;
+  if (!sw) return;
+  const pw = sw.state === 'ON', known = sw.state === 'ON' || sw.state === 'OFF';
+  const b = $('#bFridge');
+  b.classList.toggle('on', pw && !frArmed);
+  b.setAttribute('aria-pressed', pw);
+  b.textContent = !known ? '--' : frArmed ? 'Tap again' : pw ? 'On' : 'Off';
+  for (const i of [1, 2]) {
+    const t = num(`sensor/Fridge zone ${i}`), sp = num(`number/Fridge zone ${i} set`);
+    const zOff = S[`switch/Fridge zone ${i} power`] && S[`switch/Fridge zone ${i} power`].state === 'OFF';
+    $(`#fz${i}`).textContent = fmt(t) + '°F';
+    $(`#fs${i}`).textContent = zOff ? 'zone off' : isNaN(sp) ? '' : `set ${fmt(sp)}°`;
+  }
+  const lid = bon('binary_sensor/Fridge zone 1 lid') || bon('binary_sensor/Fridge zone 2 lid');
+  $('#frSt').textContent = !known ? 'No data' : lid ? 'Lid open' : pw && bon('binary_sensor/Fridge compressor') ? 'Cooling' : '';
+  $('#frSt').style.color = lid ? 'var(--amber)' : '';
+  const amp = num('sensor/Fridge current (hour avg)');   // newest hour of the fridge's own history
+  $('#frA').textContent = isNaN(amp) ? '' : `${fmt(amp, 1)} A avg`;
+}
+
 let pwWant = null, sdWant = 120, ssEdit = false;
 let advOpen = false;
 try { advOpen = localStorage.getItem('van.adv') === '1'; } catch (_) {}
@@ -1049,6 +1093,13 @@ function wire() {
     if (isOpen) { T.dump(false); return; }
     if (!armed) { armed = true; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = false; render(); }, 4000); render(); return; }
     armed = false; clearTimeout(armTimer); T.dump(true); render();
+  };
+  $('#bFridge').onclick = () => {
+    const sw = S['switch/Fridge'];
+    if (!sw || (sw.state !== 'ON' && sw.state !== 'OFF')) return;
+    if (sw.state === 'OFF') { T.fridge(true); return; }
+    if (!frArmed) { frArmed = true; clearTimeout(frTimer); frTimer = setTimeout(() => { frArmed = false; render(); }, 4000); render(); return; }
+    frArmed = false; clearTimeout(frTimer); T.fridge(false); render();
   };
   if (AWAY) { $('#bSignOut').hidden = false; $('#bSignOut').onclick = () => signOut(); }
   $('#bPrime').onclick = () => {
