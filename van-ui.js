@@ -324,6 +324,7 @@ const NAMES = {
   switch: ['Heater scheduled start', 'Fridge'],
   climate: ['Heater'],
 };
+const CMD = 'climate/heater/mode/command';   // see mqttTransport: becomes 'command' after the EMQX rule
 const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
 
 function mqttTransport(cfg) {
@@ -385,16 +386,16 @@ function mqttTransport(cfg) {
     prime: () => {},   // no command topic away (the button is hidden there)
     live: () => {},    // no command topic away (the Live toggle is hidden there)
     level: () => {},   // the same: in the van only
-    // Fridge on and off: a text command on the heater mode topic too (main unit script heater_cmd).
-    fridge: (on) => pub('climate/heater/mode/command', on ? 'FRIDGE ON' : 'FRIDGE OFF'),
-    fridgeSet: () => {},   // in the van only: the set point numbers have no command topic (steppers hidden away)
-    heater: (o) => (o.mode ? pub('climate/heater/mode/command', o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
-    // Heater run modes: text commands on the heater mode topic (main unit script heater_cmd). The away login may
-    // publish only on the heater mode and target topics.
-    run: (m) => pub('climate/heater/mode/command', `RUN ${m}`),
-    startAt: (hhmm, m) => pub('climate/heater/mode/command', `START ${hhmm} ${m}`),
-    startOff: () => pub('climate/heater/mode/command', 'START OFF'),
-    power: (p, heat) => pub('climate/heater/mode/command', `${heat ? 'HEAT' : 'POWER'} ${p}`),
+    // Away commands go on one topic (main unit: the heater climate's mode topic and script van_cmd). CMD is the old
+    // heater mode topic until the EMQX rule lets the away login publish on 'command' (away-page/README.md); then
+    // change it to 'command'. The main unit takes both until then.
+    fridge: (on) => pub(CMD, on ? 'FRIDGE ON' : 'FRIDGE OFF'),
+    fridgeSet: (i, v) => pub(CMD, `FRIDGE${i} SET ${Math.round(v)}`),   // whole °F
+    heater: (o) => (o.mode ? pub(CMD, o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
+    run: (m) => pub(CMD, `RUN ${m}`),
+    startAt: (hhmm, m) => pub(CMD, `START ${hhmm} ${m}`),
+    startOff: () => pub(CMD, 'START OFF'),
+    power: (p, heat) => pub(CMD, `${heat ? 'HEAT' : 'POWER'} ${p}`),
     history: async (k, r) => histAway(k, r),
     historyNow: (k, r) => histAway(k, r),
   };
@@ -1007,8 +1008,8 @@ function ago(s) {
 // arrives. Away page: the switch, zone temperatures, set points, lids and the hour current come over MQTT; zone power
 // and the compressor do not, so the card leaves those out there. "x.x A avg": Fridge current (hour avg), the mean of
 // the last hour, new every 10 min.
-// Values are °F. Off takes two taps (the first arms for 4 s), On one. Set point steppers (van page only, the set
-// points have no command topic): 1 °F a tap, clamped to the number's range; a run of taps sends one value 600 ms
+// Values are °F. Off takes two taps (the first arms for 4 s), On one. Set point steppers (away page: text commands
+// on the heater mode topic, see mqttTransport): 1 °F a tap, clamped to the number's range; a run of taps sends one value 600 ms
 // after the last tap, and the card shows the tapped value until the fridge agrees or 10 s pass.
 let frArmed = false, frTimer = 0;
 // 24 h graph: text sensor Fridge history (main unit interval, every 15 min, van page only): per zone 2 hex digits a
@@ -1064,7 +1065,7 @@ function renderFridge() {
     const t = num(`sensor/Fridge zone ${i}`), sp = num(`number/Fridge zone ${i} set`);
     const zOff = S[`switch/Fridge zone ${i} power`] && S[`switch/Fridge zone ${i} power`].state === 'OFF';
     $(`#fz${i}`).textContent = fmt(t) + '°F';
-    const step = !AWAY && !zOff && !isNaN(frSet(i));
+    const step = !zOff && !isNaN(frSet(i));
     $(`#fs${i}`).textContent = zOff ? 'zone off' : isNaN(sp) || step ? '' : `set ${fmt(sp)}°`;
     $(`#fst${i}`).hidden = !step;
     if (step) $(`#fsv${i}`).textContent = `set ${fmt(frSet(i))}°`;
