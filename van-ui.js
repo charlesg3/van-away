@@ -117,12 +117,11 @@ function shell() {
     <section id="p-water" hidden>
       <div class="card" id="waterCard">
         <div class="wtanks">
-          <div class="tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
-          <div class="tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
+          <div class="tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
+          <div class="tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
+          <button id="bDump" class="dumpb"></button>
         </div>
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('valve')}Grey dump</div><div id="dump" class="state">--</div></div>
         <div class="dbar" id="dumpBar" hidden role="progressbar" aria-label="Dump time left"><i id="dumpFill"></i></div>
-        <button id="bDump"></button>
         <div class="sub" id="dumpNote"></div></div>
     </section>
     <section id="p-env" hidden>
@@ -319,7 +318,7 @@ const NAMES = {
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due',
-    'Fridge zone 1 lid', 'Fridge zone 2 lid'],
+    'Fridge zone 1 lid', 'Fridge zone 2 lid', 'Fridge connected'],
   text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state',
     'Heater next start'],
   number: ['Van latitude', 'Van longitude', 'Dump time', 'Heater time left', 'Fridge zone 1 set', 'Fridge zone 2 set'],
@@ -563,8 +562,6 @@ function render() {
   }
   const dump = S['binary_sensor/Grey dump open'];
   const open = !!dump && dump.value === true;
-  $('#dump').innerHTML = dump ? `<span class="dot ${open ? '' : 'ok'}" style="${open ? 'background:var(--amber)' : ''}"></span>${open ? 'Open' : 'Closed'}` : '--';
-  $('#dump').style.color = open ? 'var(--amber)' : 'var(--teal)';
   // Remote dump: tap twice to open (the first tap arms for 4 s), one tap to close.
   // The main unit closes the valve after "Dump time" by itself and sends the seconds left
   // (sensor "Grey dump time left"). Between its updates the page counts down on its own.
@@ -575,8 +572,9 @@ function render() {
   const left = leftAt ? Math.max(0, leftSeen - Math.floor((Date.now() - leftAt) / 1000)) : NaN;
   const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   const dt = num('number/Dump time');
-  bD.className = open ? 'on' : armed ? 'zone on' : 'zone';
-  bD.textContent = !dump ? 'Dump unavailable' : open ? 'Close now' : armed ? 'Tap again to open' : 'Open dump';
+  bD.className = 'dumpb ' + (open ? 'on' : armed ? 'zone on' : 'zone');
+  bD.textContent = !dump ? 'No dump' : open ? 'Close dump' : armed ? 'Tap again' : 'Open dump';
+  bD.setAttribute('aria-label', !dump ? 'Grey dump unavailable' : open ? 'Grey dump open, close it now' : armed ? 'Tap again to open the grey dump' : 'Open the grey dump');
   bD.disabled = !dump;
   $('#dumpNote').textContent = open ? (isNaN(left) ? 'Closes by itself.' : `Closes by itself in ${mmss(left)}.`)
     : `Opens for ${isNaN(dt) ? 'the set dump time' : mmss(Math.round(dt))}, then closes by itself.`;
@@ -1061,15 +1059,22 @@ function frStep(i, d) {
   w.timer = setTimeout(() => { w.sent = Date.now(); T.fridgeSet(i, w.v); setTimeout(render, 10100); }, 600);
   render();
 }
+// Offline: "Fridge connected" (main unit, the Bluetooth link) is off, for example with the fridge switched off at its
+// rocker. The last values stay dimmed and the controls are disabled. Main unit builds without it count as online.
 function renderFridge() {
-  const sw = S['switch/Fridge'];
-  $('#frCard').hidden = !sw;
-  if (!sw) return;
-  const pw = sw.state === 'ON', known = sw.state === 'ON' || sw.state === 'OFF';
+  const sw = S['switch/Fridge'] || {}, lk = S['binary_sensor/Fridge connected'];
+  $('#frCard').hidden = !S['switch/Fridge'] && !lk;
+  if ($('#frCard').hidden) return;
+  const off = !!lk && lk.value !== true;
+  if (off) frArmed = false;
+  $('#frCard').classList.toggle('off', off);
+  const pw = sw.state === 'ON', known = !off && (sw.state === 'ON' || sw.state === 'OFF');
   const b = $('#bFridge');
-  b.classList.toggle('on', pw && !frArmed);
-  b.setAttribute('aria-pressed', pw);
+  b.disabled = !known;
+  b.classList.toggle('on', known && pw && !frArmed);
+  b.setAttribute('aria-pressed', known && pw);
   b.textContent = !known ? '--' : frArmed ? 'Tap again' : pw ? 'On' : 'Off';
+  document.querySelectorAll('.fset button').forEach((x) => { x.disabled = off; });
   for (const i of [1, 2]) {
     const t = num(`sensor/Fridge zone ${i}`), sp = num(`number/Fridge zone ${i} set`);
     const zOff = S[`switch/Fridge zone ${i} power`] && S[`switch/Fridge zone ${i} power`].state === 'OFF';
@@ -1080,8 +1085,8 @@ function renderFridge() {
     if (step) $(`#fsv${i}`).textContent = `set ${fmt(frSet(i))}°`;
   }
   const lid = bon('binary_sensor/Fridge zone 1 lid') || bon('binary_sensor/Fridge zone 2 lid');
-  $('#frSt').textContent = !known ? 'No data' : lid ? 'Lid open' : pw && bon('binary_sensor/Fridge compressor') ? 'Cooling' : '';
-  $('#frSt').style.color = lid ? 'var(--amber)' : '';
+  $('#frSt').textContent = off ? 'Offline' : !known ? 'No data' : lid ? 'Lid open' : pw && bon('binary_sensor/Fridge compressor') ? 'Cooling' : '';
+  $('#frSt').style.color = !off && lid ? 'var(--amber)' : '';
   renderFridgeGraph();
   const amp = num('sensor/Fridge current (hour avg)');   // newest hour of the fridge's own history
   $('#frA').textContent = isNaN(amp) ? '' : `${fmt(amp, 1)} A avg`;
