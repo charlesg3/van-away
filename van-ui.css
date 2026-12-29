@@ -56,8 +56,11 @@ input[type=range]::-moz-range-thumb{width:48px;height:48px;border-radius:50%;bac
 .state{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .set{display:flex;align-items:center;justify-content:space-between;gap:10px}.set button{width:64px;font:600 28px var(--num)}
 .btrow .card{padding-left:10px;padding-right:10px}.btrow .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#frCard.off .frrow,#frCard.off #frG,#frCard.off #frA{opacity:.4}
-.frz1{color:var(--teal)}.frz2{color:var(--blue)}
+#frCard.off .frrow,#frCard.off #frG,#frCard.off #frA,#frCard.off .frd,#frCard.off #frDu{opacity:.4}
+#frDu{margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frd svg{width:100%;height:auto;display:block;overflow:visible}.frd .tap{cursor:pointer}.frd .tap:focus-visible{outline:none}.frd .tap:focus-visible path{stroke:var(--amber)}
+.frd text{font-family:var(--num)}.frd .frl{font-size:14px;font-weight:600}.frd .frt{font-size:24px;font-weight:600}.frd .fra{font-size:12px;fill:var(--muted);text-anchor:middle}
+.frsets{display:grid;grid-template-columns:57fr 43fr;gap:6px;margin-top:6px}.frsets>div{white-space:nowrap}.frgn{margin-top:6px}
 .frrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;white-space:nowrap}.fset{display:flex;align-items:center;gap:4px;white-space:nowrap}.fset button{width:36px;min-height:36px;padding:0;border-radius:12px;font:600 22px var(--num)}.fset .sub{min-width:42px;text-align:center}
 .day{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;background:var(--card);border:1px solid var(--line);border-radius:14px}
 .day svg{width:26px;height:26px;margin-top:4px}
