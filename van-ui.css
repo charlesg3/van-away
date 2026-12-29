@@ -48,6 +48,9 @@ input[type=range]::-moz-range-thumb{width:48px;height:48px;border-radius:50%;bac
 .vbar{width:44px;height:96px;border-radius:10px;background:var(--line);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;flex-shrink:0}.vbar>i{display:block;width:100%}
 .state{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .set{display:flex;align-items:center;justify-content:space-between;gap:10px}.set button{width:64px;font:600 28px var(--num)}
+.btrow .card{padding-left:10px;padding-right:10px}.btrow .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frz1{color:var(--teal)}.frz2{color:var(--blue)}
+.frrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;white-space:nowrap}.fset{display:flex;align-items:center;gap:4px;white-space:nowrap}.fset button{width:36px;min-height:36px;padding:0;border-radius:12px;font:600 22px var(--num)}.fset .sub{min-width:42px;text-align:center}
 .day{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;background:var(--card);border:1px solid var(--line);border-radius:14px}
 .day svg{width:26px;height:26px;margin-top:4px}
 .grid5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.grid5 .day{padding:8px 2px;text-align:center}
@@ -158,14 +161,14 @@ button.pill.on::before{background:var(--amber)}
 @media (min-width:1100px) and (min-height:600px){
   #van:has(>#pages){max-width:1800px}
   nav{display:none}
-  #pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:12px;padding-bottom:12px;
-    grid-template-areas:"light energy water" "heat fh fc" "lvl eng map";grid-template-rows:auto auto 1fr}
-  #p-env,#p-van{display:contents}
+  /* Three independent column stacks (van-ui.js arrange() moves the blocks into .wcol). The last block of each
+     column grows, so the three columns end on one line and the map fills the bottom right. */
+  #pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:12px;padding-bottom:12px}
+  #p-env,#p-van{display:none}
+  .wcol{display:flex;flex-direction:column;gap:12px;min-width:0}
   .col{display:flex;flex-direction:column;gap:14px}
-  #p-light{grid-area:light}#p-energy{grid-area:energy}#p-water{grid-area:water}
-  #heatCol{grid-area:heat}#fhCard{grid-area:fh}#fcCol{grid-area:fc}
-  #lvlCard{grid-area:lvl}#engCard{grid-area:eng}#map{grid-area:map}
-  #lvlCard,#engCard,#map{align-self:stretch}
+  .wcol>section{display:flex;flex-direction:column;gap:14px}
+  #lvlCard,#engCard,#map{flex:1}
   /* Under the days: the location note and a short Sign out button on one line */
   #fcCol{gap:8px}
   .col.locrow{flex-direction:row;align-items:center;justify-content:space-between;gap:12px}
@@ -182,12 +185,13 @@ button.pill.on::before{background:var(--amber)}
   /* Energy: power cards closer; battery temperatures on 2 lines, the value at the right */
   #p-energy .grid3 .card{gap:4px}
   #p-energy .card .mid{font-size:30px}
-  #p-energy .grid2 .card{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
-  #p-energy .grid2 .card>.mid{grid-row:1/3;grid-column:2}
-  .dayrow{height:36px}
-  /* The graph and the round gauges grow with the window height: 124 px gauges at 900 px, 219 px at 1080 px */
-  #fh .hgraph{max-height:clamp(150px,19vh,220px)}
-  .inst{max-width:clamp(110px,calc(53vh - 353px),240px)}
+  .dayrow{height:34px}
+  /* The graph and the round gauges grow with the window height: 112 px gauges at 900 px, 207 px at 1080 px */
+  #fh .hgraph{max-height:clamp(140px,16vh,220px)}
+  .inst{max-width:clamp(100px,calc(53vh - 365px),240px)}
   .annun{height:40px}
-  #map .mapbox{flex:1;min-height:90px;height:auto}
+  /* The map takes what is left under the Fridge card (about 30 px at 1440 by 900); "Open in Maps" sits on it */
+  #map{position:relative}
+  #map .mapbox{flex:1;min-height:30px;height:auto}
+  #mapApple{position:absolute;right:22px;bottom:18px;background:var(--bg);padding:2px 8px;border-radius:8px;font-size:13px}
 }
