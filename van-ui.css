@@ -45,6 +45,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:56px;heigh
 input[type=range]::-moz-range-thumb{width:48px;height:48px;border-radius:50%;background:#f2f4f3;border:4px solid var(--bg)}
 .bar{height:18px;border-radius:9px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;background:var(--teal);border-radius:9px;width:0}
 .card.tank{flex-direction:row;gap:14px;align-items:center}
+/* Water card: both tanks, then the grey dump. Countdown bar while the dump is open. */
+.wtanks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wtanks .tank{display:flex;align-items:center;gap:12px;min-width:0;white-space:nowrap}
+.wtanks .vbar{width:36px;height:72px}
+.dbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.dbar>i{display:block;height:100%;width:0;background:var(--amber);transition:width 1s linear}
 .vbar{width:44px;height:96px;border-radius:10px;background:var(--line);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;flex-shrink:0}.vbar>i{display:block;width:100%}
 .state{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .set{display:flex;align-items:center;justify-content:space-between;gap:10px}.set button{width:64px;font:600 28px var(--num)}
@@ -190,7 +196,7 @@ button.pill.on::before{background:var(--amber)}
   #fh .hgraph{max-height:clamp(140px,16vh,220px)}
   .inst{max-width:clamp(100px,calc(53vh - 365px),240px)}
   .annun{height:40px}
-  /* The map takes what is left under the Fridge card (about 30 px at 1440 by 900); "Open in Maps" sits on it */
+  /* The map takes what is left under the Fridge card; "Open in Maps" sits on it */
   #map{position:relative}
   #map .mapbox{flex:1;min-height:30px;height:auto}
   #mapApple{position:absolute;right:22px;bottom:18px;background:var(--bg);padding:2px 8px;border-radius:8px;font-size:13px}

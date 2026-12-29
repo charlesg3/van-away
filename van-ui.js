@@ -115,11 +115,13 @@ function shell() {
         : `<div class="card" id="balCard"><div class="sub ic">${svg('energy')}Balance</div><div id="imb" class="mid">-- V</div><div id="imbs" class="sub">No data</div></div>`)).join('')}</div>
     </section>
     <section id="p-water" hidden>
-      <div class="grid2">
-        <div class="card tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
-        <div class="card tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
-      </div>
-      <div class="card"><div class="row" style="align-items:center"><div class="caps ic">${svg('valve')}Grey dump valve</div><div id="dump" class="state">--</div></div>
+      <div class="card" id="waterCard">
+        <div class="wtanks">
+          <div class="tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">${svg('water', 'var(--blue)')}Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
+          <div class="tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">${svg('water', 'var(--greyw)')}Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
+        </div>
+        <div class="row" style="align-items:center"><div class="caps ic">${svg('valve')}Grey dump</div><div id="dump" class="state">--</div></div>
+        <div class="dbar" id="dumpBar" hidden role="progressbar" aria-label="Dump time left"><i id="dumpFill"></i></div>
         <button id="bDump"></button>
         <div class="sub" id="dumpNote"></div></div>
     </section>
@@ -213,13 +215,13 @@ function arrange() {
     for (const ids of WCOLS) {
       const col = document.createElement('div');
       col.className = 'wcol';
+      pages.append(col);   // first, so a block inside an already moved one (frCard in heatCol) is still found
       for (const id of ids) {
         const el = $('#' + id);
         if (!wHome[id]) wHome[id] = document.createComment(id);
         el.before(wHome[id]);
         col.append(el);
       }
-      pages.append(col);
     }
   } else {
     for (const ids of WCOLS) for (const id of ids) wHome[id].replaceWith($('#' + id));
@@ -324,7 +326,7 @@ const NAMES = {
   switch: ['Heater scheduled start', 'Fridge'],
   climate: ['Heater'],
 };
-const CMD = 'climate/heater/mode/command';   // see mqttTransport: becomes 'command' after the EMQX rule
+const CMD = 'command';   // main unit: van-main/command (heater climate mode topic and script van_cmd)
 const oid = (name) => name.replace(/ /g, '_').toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
 
 function mqttTransport(cfg) {
@@ -386,12 +388,11 @@ function mqttTransport(cfg) {
     prime: () => {},   // no command topic away (the button is hidden there)
     live: () => {},    // no command topic away (the Live toggle is hidden there)
     level: () => {},   // the same: in the van only
-    // Away commands go on one topic (main unit: the heater climate's mode topic and script van_cmd). CMD is the old
-    // heater mode topic until the EMQX rule lets the away login publish on 'command' (away-page/README.md); then
-    // change it to 'command'. The main unit takes both until then.
+    // Away heater and fridge commands go on one topic, CMD (main unit: the heater climate's mode topic and script
+    // van_cmd). The set point goes as "TARGET <°C>".
     fridge: (on) => pub(CMD, on ? 'FRIDGE ON' : 'FRIDGE OFF'),
     fridgeSet: (i, v) => pub(CMD, `FRIDGE${i} SET ${Math.round(v)}`),   // whole °F
-    heater: (o) => (o.mode ? pub(CMD, o.mode) : pub('climate/heater/target_temperature/command', o.target.toFixed(2))),
+    heater: (o) => pub(CMD, o.mode ? o.mode : `TARGET ${o.target.toFixed(2)}`),
     run: (m) => pub(CMD, `RUN ${m}`),
     startAt: (hhmm, m) => pub(CMD, `START ${hhmm} ${m}`),
     startOff: () => pub(CMD, 'START OFF'),
@@ -562,7 +563,7 @@ function render() {
   }
   const dump = S['binary_sensor/Grey dump open'];
   const open = !!dump && dump.value === true;
-  $('#dump').innerHTML = dump ? `<span class="dot ${open ? '' : 'ok'}" style="${open ? 'background:var(--amber)' : ''}"></span>${open ? 'Open, dumping' : 'Closed'}` : '--';
+  $('#dump').innerHTML = dump ? `<span class="dot ${open ? '' : 'ok'}" style="${open ? 'background:var(--amber)' : ''}"></span>${open ? 'Open' : 'Closed'}` : '--';
   $('#dump').style.color = open ? 'var(--amber)' : 'var(--teal)';
   // Remote dump: tap twice to open (the first tap arms for 4 s), one tap to close.
   // The main unit closes the valve after "Dump time" by itself and sends the seconds left
@@ -579,6 +580,14 @@ function render() {
   bD.disabled = !dump;
   $('#dumpNote').textContent = open ? (isNaN(left) ? 'Closes by itself.' : `Closes by itself in ${mmss(left)}.`)
     : `Opens for ${isNaN(dt) ? 'the set dump time' : mmss(Math.round(dt))}, then closes by itself.`;
+  // Countdown bar while open: time left of "Dump time" (the main unit's total), full at the start.
+  const showBar = open && !isNaN(left) && dt > 0;
+  $('#dumpBar').hidden = !showBar;
+  if (showBar) {
+    $('#dumpFill').style.width = `${Math.max(0, Math.min(100, (left / dt) * 100)).toFixed(1)}%`;
+    $('#dumpBar').setAttribute('aria-valuenow', Math.round(left));
+    $('#dumpBar').setAttribute('aria-valuemax', Math.round(dt));
+  }
 
   // Environment
   const h = S['climate/Heater'] || {};
