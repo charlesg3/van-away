@@ -119,10 +119,9 @@ function shell() {
         <div class="wtanks">
           <div class="tank tap" data-h="fresh" role="button" tabindex="0" aria-label="Fresh tank history"><div class="vbar"><i id="frBar" style="background:var(--blue)"></i></div><div><div class="caps ic">Fresh${HINT}</div><div id="fr" class="mid">--%</div></div></div>
           <div class="tank tap" data-h="grey" role="button" tabindex="0" aria-label="Grey tank history"><div class="vbar"><i id="grBar" style="background:var(--greyw)"></i></div><div><div class="caps ic">Grey${HINT}</div><div id="gr" class="mid">--%</div></div></div>
-          <button id="bDump" class="dumpb"></button>
+          <div class="dumpw"><button id="bDump" class="dumpb"></button><div class="sub" id="dumpNote"></div></div>
         </div>
-        <div class="dbar" id="dumpBar" hidden role="progressbar" aria-label="Dump time left"><i id="dumpFill"></i></div>
-        <div class="sub" id="dumpNote"></div></div>
+        <div class="dbar" id="dumpBar" hidden role="progressbar" aria-label="Dump time left"><i id="dumpFill"></i></div></div>
     </section>
     <section id="p-env" hidden>
       <div class="col" id="heatCol"><div class="card">
@@ -149,12 +148,11 @@ function shell() {
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
       </div>
       <div class="card" id="frCard" hidden>
-        <div class="row" style="align-items:center"><div class="caps ic">${svg('fridge')}Fridge</div><div class="lvr"><span id="frA" class="sub" style="white-space:nowrap" title="Fridge current, last hour average"></span><span id="frSt" class="sub" style="white-space:nowrap"></span><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
-        <div id="frD" class="frd"></div>
-        <div class="frsets">${[1, 2].map((i) => `<div><div class="frrow"><span id="fs${i}" class="sub">set --°</span>
-          <div class="fset" id="fst${i}" hidden><button data-fz="${i}" data-fd="-1" aria-label="Lower zone ${i} set point">−</button><span id="fsv${i}" class="sub">set --°</span><button data-fz="${i}" data-fd="1" aria-label="Raise zone ${i} set point">+</button></div></div></div>`).join('')}</div>
+        <div class="row frhd"><div class="caps ic">${svg('fridge')}Fridge<span id="frRun" class="sub frrun" title="Compressor run, last 24 h"></span></div><div class="lvr"><span id="frA" class="sub frcl" title="Fridge current, last hour average"></span><span id="frSt" class="sub frcl"></span><button id="bFrG" class="frgb ghost" aria-expanded="false" aria-label="24 h graph">${svg('graph')}</button><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
+        <div id="frD" class="frd">${[1, 2].map((i) => `<div class="frc" id="frc${i}"><svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="${i === 1 ? 'M1,1H99V69H1Z' : 'M1,1H99V59H72V69H1Z'}" vector-effect="non-scaling-stroke"/></svg>
+          <div class="frr"><span class="frl">Zone ${i}</span><button class="frsw" id="frsw${i}" role="switch" aria-checked="false" aria-label="Zone ${i} power"></button></div>
+          <div class="frr"><span id="fz${i}" class="frt">--°F</span><div class="fset" id="fst${i}"><button data-fz="${i}" data-fd="-1" aria-label="Lower zone ${i} set point">−</button><span id="fsv${i}" class="sub">--°</span><button data-fz="${i}" data-fd="1" aria-label="Raise zone ${i} set point">+</button></div></div>${i === 2 ? '<span class="fra">aft</span>' : ''}</div>`).join('')}</div>
         <div id="frG" hidden></div>
-        <div id="frDu" class="sub" hidden></div>
       </div></div>
       <div class="card" id="fhCard"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
       <div class="col" id="fcCol"><div class="card days" id="fc"></div>
@@ -414,7 +412,7 @@ function setLink(st) {
   const b = $('#banner');
   if (!AWAY) { b.hidden = true; return; }
   b.hidden = st === 'ok';
-  b.textContent = st === 'off' ? 'Vincent is offline. These are the last values he sent.' : 'Connecting to the broker…';
+  b.textContent = st === 'off' ? 'Vincent is offline. Last values shown.' : 'Connecting to the broker…';
 }
 function update(id, d) { S[id] = Object.assign(S[id] || {}, d); schedule(); }
 
@@ -580,8 +578,9 @@ function render() {
   bD.textContent = !dump ? 'No dump' : open ? 'Close dump' : armed ? 'Tap again' : 'Open dump';
   bD.setAttribute('aria-label', !dump ? 'Grey dump unavailable' : open ? 'Grey dump open, close it now' : armed ? 'Tap again to open the grey dump' : 'Open the grey dump');
   bD.disabled = !dump;
-  $('#dumpNote').textContent = open ? (isNaN(left) ? 'Closes by itself.' : `Closes by itself in ${mmss(left)}.`)
-    : `Opens for ${isNaN(dt) ? 'the set dump time' : mmss(Math.round(dt))}, then closes by itself.`;
+  // Under the button: the open time (Dump time), or the time left while open. It closes by itself.
+  $('#dumpNote').textContent = open ? (isNaN(left) ? 'Closing by itself' : `Closes in ${mmss(left)}`)
+    : isNaN(dt) || !dump ? '' : `Opens for ${mmss(Math.round(dt))}`;
   // Countdown bar while open: time left of "Dump time" (the main unit's total), full at the start.
   const showBar = open && !isNaN(left) && dt > 0;
   $('#dumpBar').hidden = !showBar;
@@ -1017,17 +1016,19 @@ function ago(s) {
 // A tapped power or start shows at once and holds until the van's state agrees or 10 s pass.
 // Fridge card (main unit dometic_cfx_ble, Dometic CFX3 75DZ over Bluetooth). Shown once the Fridge switch state
 // arrives. Away page: everything but the compressor comes over MQTT, so "Cooling" shows on the van page only.
-// "x.x A avg": Fridge current (hour avg), the mean of
+// "x.x A": Fridge current (hour avg), the mean of
 // the last hour, new every 10 min.
 // Values are °F. Off takes two taps (the first arms for 4 s), On one. Set point steppers (away page: text commands
 // on van-main/command, see mqttTransport): 1 °F a tap, clamped to the number's range; a run of taps sends one value 600 ms
 // after the last tap, and the card shows the tapped value until the fridge agrees or 10 s pass.
 let frArmed = false, frTimer = 0;
 // Zone diagram (#frD): the two compartments as the fridge's own panel draws them (CFX3 manual, fig. 3 and 19):
-// zone 1 the large one, zone 2 the small one with the cut-away corner over the compressor. Zone 1 is on the left
-// as in the rest of the card, so the compressor end (aft in the van) is on the right. A tap on a compartment turns
-// that zone on; off takes two taps (the first arms for 4 s). Off zones are grey. A tapped state shows at once and
-// holds until the fridge agrees or 10 s pass. No taps while the fridge is off or offline.
+// zone 1 the large one, zone 2 the small one with the cut-away corner over the compressor. Widths are not to scale.
+// Zone 1 is on the left as in the rest of the card, so the compressor end (aft in the van) is on the right. Each
+// compartment has its temperature, set point stepper and a power switch. The switch turns a zone on with one tap;
+// off takes two (the first shows "Off?" for 4 s). A sent state shows at once, and the switch takes no taps until the
+// fridge agrees or 10 s pass (2026-12-29: a quick extra tap after "off" turned zone 2 straight back on). Off zones
+// are grey. No taps while the fridge is off or offline.
 let frZArmed = 0, frZTimer = 0;
 const frZWant = {};   // zone -> { on, at }
 const frZOn = (i) => {
@@ -1039,7 +1040,7 @@ function frZTap(i) {
   const sw = S['switch/Fridge'] || {}, lk = S['binary_sensor/Fridge connected'];
   if ((lk && lk.value !== true) || sw.state !== 'ON') return;
   const on = frZOn(i);
-  if (on === null) return;
+  if (on === null || frZWant[i]) return;
   if (on && frZArmed !== i) { frZArmed = i; clearTimeout(frZTimer); frZTimer = setTimeout(() => { frZArmed = 0; render(); }, 4000); render(); return; }
   frZArmed = 0; clearTimeout(frZTimer);
   frZWant[i] = { on: !on, at: Date.now() };
@@ -1048,37 +1049,42 @@ function frZTap(i) {
   render();
 }
 function renderFridgeZones(live) {
-  // viewBox 400 x 64: zone 1 x 1 to 226, zone 2 x 232 to 399 with the corner below y 38 and right of x 350 cut away.
-  const shape = ['M1,1H226V63H1Z', 'M232,1H399V38H350V63H232Z'], tx = [12, 243];
-  let g = '';
   for (const i of [1, 2]) {
-    const on = frZOn(i), t = num(`sensor/Fridge zone ${i}`), arm = frZArmed === i, z = i - 1, c = FRC[z];
-    const grey = on === false || !live;
-    const big = arm ? 'Tap again' : on === false ? 'Off' : fmt(t) + '°F';
-    const lbl = `Zone ${i}${on === null ? '' : on ? ', on' : ', off'}`;
-    g += `<g class="frc${live && on !== null ? ' tap' : ''}" data-zp="${i}" role="button" tabindex="${live && on !== null ? 0 : -1}" aria-label="${lbl}, ${on ? 'tap twice to turn off' : 'tap to turn on'}">`
-      + `<path d="${shape[z]}" fill="${grey ? 'none' : c}" fill-opacity=".14" stroke="${grey ? 'var(--line)' : c}" stroke-width="2" stroke-linejoin="round"/>`
-      + `<text x="${tx[z]}" y="22" class="frl" fill="${grey ? 'var(--muted)' : c}">Zone ${i}</text>`
-      + `<text x="${tx[z]}" y="52" class="frt" fill="${arm ? 'var(--amber)' : grey ? 'var(--muted)' : 'var(--text)'}">${big}</text></g>`;
+    const on = frZOn(i), arm = frZArmed === i, b = $(`#frsw${i}`), grey = on === false || !live;
+    $(`#frc${i}`).classList.toggle('zoff', grey);
+    b.disabled = !live || on === null || !!frZWant[i];
+    b.classList.toggle('on', !!on && !arm);
+    b.classList.toggle('arm', arm);
+    b.setAttribute('aria-checked', !!on);
+    b.textContent = arm ? 'Off?' : '';
+    const sp = frSet(i), step = live && on !== false && !isNaN(sp);
+    $(`#fz${i}`).textContent = on === false ? 'Off' : fmt(num(`sensor/Fridge zone ${i}`)) + '°F';
+    $(`#fst${i}`).hidden = on === false;
+    $(`#fsv${i}`).textContent = isNaN(sp) ? '--°' : `${fmt(sp)}°`;
+    $(`#fst${i}`).querySelectorAll('button').forEach((x) => { x.disabled = !step; });
   }
-  g += '<text x="375" y="57" class="fra">aft</text>';
-  $('#frD').innerHTML = `<svg viewBox="0 0 400 64" role="group" aria-label="Fridge zones, zone 2 at the compressor end (aft)">${g}</svg>`;
 }
 // 24 h graph: text sensor Fridge history (main unit interval, every 15 min, on MQTT retained for the away page):
 // per zone 2 hex digits a point, (°F + 20) x 2, ff = no value, oldest first, zones split by "|". The ring is in
 // RAM; after a main unit reboot it starts again from the fridge's own last hour. The newest point is up to 15 min
-// old; the graph puts it at "now". Under 2 points: a short "collecting" note. Faint dashed lines: the current set
+// old; the graph puts it at "now". Shown only when opened with the graph button in the card header (remembered per
+// browser, van.frg); under 2 points it says "collecting". Faint dashed lines: the current set
 // points. A third part (main units from 2026-12-29) has the compressor duty of each 15 min, 0 to 100, ff = no
-// value: amber shade behind the lines. #frDu: Fridge compressor duty 1h and 24h (the main unit counts only time
-// with the Bluetooth link up).
+// value: amber shade behind the lines. Card title: "run N%", Fridge compressor duty 24h (the main unit counts only
+// time with the Bluetooth link up). Fridge compressor duty 1h is not shown.
 const FRC = ['var(--teal)', 'var(--blue)'];
+let frGOpen = false;
+try { frGOpen = localStorage.getItem('van.frg') === '1'; } catch (_) {}
 function renderFridgeGraph() {
   const h = S['text_sensor/Fridge history'], raw = h ? String(h.state != null ? h.state : h.value || '') : '';
   const parts = raw.split('|').map((z) => (z.match(/../g) || []).map((b) => { const v = parseInt(b, 16); return v === 255 || isNaN(v) ? NaN : v; }));
   const zs = parts.slice(0, 2).map((z) => z.map((v) => v / 2 - 20)), cmp = parts[2] || [];
   const n = Math.max(0, ...zs.map((z) => z.length));
-  $('#frG').hidden = !h;
-  if (n < 2) { $('#frG').innerHTML = h ? '<div class="sub frgn">24 h graph: collecting, a point every 15 min</div>' : ''; return; }
+  $('#bFrG').setAttribute('aria-expanded', frGOpen);
+  $('#bFrG').classList.toggle('on', frGOpen);
+  $('#frG').hidden = !frGOpen;
+  if (!frGOpen) return;
+  if (n < 2) { $('#frG').innerHTML = '<div class="sub frgn">24 h graph: collecting</div>'; return; }
   const W = 400, H = 52, X0 = 26, Y0 = 6, Y1 = 37, sps = [1, 2].map((i) => num(`number/Fridge zone ${i} set`));
   const all = [...zs.flat(), ...sps].filter((v) => !isNaN(v));
   let lo = Math.floor(Math.min(...all)) - 1, hi = Math.ceil(Math.max(...all)) + 1;
@@ -1128,24 +1134,15 @@ function renderFridge() {
   b.classList.toggle('on', known && pw && !frArmed);
   b.setAttribute('aria-pressed', known && pw);
   b.textContent = !known ? '--' : frArmed ? 'Tap again' : pw ? 'On' : 'Off';
-  document.querySelectorAll('.fset button').forEach((x) => { x.disabled = off; });
   renderFridgeZones(!off && pw);
-  for (const i of [1, 2]) {
-    const sp = num(`number/Fridge zone ${i} set`), zOff = frZOn(i) === false;
-    const step = !zOff && !isNaN(frSet(i));
-    $(`#fs${i}`).textContent = zOff ? 'zone off' : isNaN(sp) || step ? '' : `set ${fmt(sp)}°`;
-    $(`#fst${i}`).hidden = !step;
-    if (step) $(`#fsv${i}`).textContent = `set ${fmt(frSet(i))}°`;
-  }
   const lid = bon('binary_sensor/Fridge zone 1 lid') || bon('binary_sensor/Fridge zone 2 lid');
   $('#frSt').textContent = off ? 'Offline' : !known ? 'No data' : lid ? 'Lid open' : pw && bon('binary_sensor/Fridge compressor') ? 'Cooling' : '';
   $('#frSt').style.color = !off && lid ? 'var(--amber)' : '';
   renderFridgeGraph();
-  const d1 = num('sensor/Fridge compressor duty 1h'), d24 = num('sensor/Fridge compressor duty 24h');
-  $('#frDu').hidden = isNaN(d1) && isNaN(d24);
-  $('#frDu').textContent = `Compressor on ${isNaN(d1) ? '--' : Math.round(d1)} % last hour, ${isNaN(d24) ? '--' : Math.round(d24)} % last 24 h`;
-  const amp = num('sensor/Fridge current (hour avg)');   // newest hour of the fridge's own history
-  $('#frA').textContent = isNaN(amp) ? '' : `${fmt(amp, 1)} A avg`;
+  const d24 = num('sensor/Fridge compressor duty 24h');
+  $('#frRun').textContent = isNaN(d24) ? '' : `run ${Math.round(d24)}%`;
+  const amp = num('sensor/Fridge current (hour avg)');   // the last hour of the fridge's own history
+  $('#frA').textContent = isNaN(amp) ? '' : `${fmt(amp, 1)} A`;
 }
 
 let pwWant = null, sdWant = 120, ssEdit = false;
@@ -1244,8 +1241,8 @@ function wire() {
     armed = false; clearTimeout(armTimer); T.dump(true); render();
   };
   document.querySelectorAll('.fset button').forEach((b) => { b.onclick = () => frStep(+b.dataset.fz, +b.dataset.fd); });
-  $('#frD').onclick = (e) => { const g = e.target.closest('[data-zp]'); if (g) frZTap(+g.dataset.zp); };
-  $('#frD').onkeydown = (e) => { const g = e.target.closest('[data-zp]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); frZTap(+g.dataset.zp); } };
+  for (const i of [1, 2]) $(`#frsw${i}`).onclick = () => frZTap(i);
+  $('#bFrG').onclick = () => { frGOpen = !frGOpen; try { localStorage.setItem('van.frg', frGOpen ? '1' : '0'); } catch (_) {} render(); };
   $('#bFridge').onclick = () => {
     const sw = S['switch/Fridge'];
     if (!sw || (sw.state !== 'ON' && sw.state !== 'OFF')) return;
