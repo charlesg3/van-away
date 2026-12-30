@@ -151,7 +151,7 @@ function shell() {
         <div class="row frhd"><div class="caps ic">${svg('fridge')}Fridge<span id="frRun" class="sub frrun" title="Compressor run, last 24 h"></span></div><div class="lvr"><span id="frA" class="sub frcl" title="Fridge current, last hour average"></span><span id="frSt" class="sub frcl"></span><button id="bFrG" class="frgb ghost" aria-expanded="false" aria-label="24 h graph">${svg('graph')}</button><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
         <div id="frD" class="frd">${[1, 2].map((i) => `<div class="frc" id="frc${i}"><svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="${i === 1 ? 'M1,1H99V69H1Z' : 'M1,1H99V59H72V69H1Z'}" vector-effect="non-scaling-stroke"/></svg>
           <div class="frr"><span class="frl">Zone ${i}</span><button class="frsw" id="frsw${i}" role="switch" aria-checked="false" aria-label="Zone ${i} power"></button></div>
-          <div class="frr"><span id="fz${i}" class="frt">--°F</span><div class="fset" id="fst${i}"><button data-fz="${i}" data-fd="-1" aria-label="Lower zone ${i} set point">−</button><span id="fsv${i}" class="sub">--°</span><button data-fz="${i}" data-fd="1" aria-label="Raise zone ${i} set point">+</button></div></div>${i === 2 ? '<span class="fra">aft</span>' : ''}</div>`).join('')}</div>
+          <div class="frr"><span id="fz${i}" class="frt">--°F</span><span id="fof${i}" class="sub frof" hidden>off</span><div class="fset" id="fst${i}"><button data-fz="${i}" data-fd="-1" aria-label="Lower zone ${i} set point">−</button><span id="fsv${i}" class="sub">--°</span><button data-fz="${i}" data-fd="1" aria-label="Raise zone ${i} set point">+</button></div></div>${i === 2 ? '<span class="fra">aft</span>' : ''}</div>`).join('')}</div>
         <div id="frG" hidden></div>
       </div></div>
       <div class="card" id="fhCard"><div class="row" style="align-items:center"><div class="caps">Next 24 hours</div><div class="caps" style="color:var(--blue)">Rain chance</div></div><div id="fh"></div></div>
@@ -1028,7 +1028,8 @@ let frArmed = false, frTimer = 0;
 // compartment has its temperature, set point stepper and a power switch. The switch turns a zone on with one tap;
 // off takes two (the first shows "Off?" for 4 s). A sent state shows at once, and the switch takes no taps until the
 // fridge agrees or 10 s pass (2026-12-29: a quick extra tap after "off" turned zone 2 straight back on). Off zones
-// are grey. No taps while the fridge is off or offline.
+// are grey. An off zone keeps its temperature (the sensor still reports) and shows "off" in place of the set point
+// stepper (owner request 2026-12-29). No taps while the fridge is off or offline.
 let frZArmed = 0, frZTimer = 0;
 const frZWant = {};   // zone -> { on, at }
 const frZOn = (i) => {
@@ -1058,8 +1059,9 @@ function renderFridgeZones(live) {
     b.setAttribute('aria-checked', !!on);
     b.textContent = arm ? 'Off?' : '';
     const sp = frSet(i), step = live && on !== false && !isNaN(sp);
-    $(`#fz${i}`).textContent = on === false ? 'Off' : fmt(num(`sensor/Fridge zone ${i}`)) + '°F';
+    $(`#fz${i}`).textContent = fmt(num(`sensor/Fridge zone ${i}`)) + '°F';
     $(`#fst${i}`).hidden = on === false;
+    $(`#fof${i}`).hidden = on !== false;
     $(`#fsv${i}`).textContent = isNaN(sp) ? '--°' : `${fmt(sp)}°`;
     $(`#fst${i}`).querySelectorAll('button').forEach((x) => { x.disabled = !step; });
   }
