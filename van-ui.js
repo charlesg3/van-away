@@ -1067,13 +1067,13 @@ function renderFridgeZones(live) {
   }
 }
 // 24 h graph: text sensor Fridge history (main unit interval, every 15 min, on MQTT retained for the away page):
-// per zone 2 hex digits a point, (°F + 20) x 2, ff = no value, oldest first, zones split by "|". The ring is in
-// RAM; after a main unit reboot it starts again from the fridge's own last hour. The newest point is up to 15 min
+// per zone 2 hex digits a point, (°F + 20) x 2, ff = no value, oldest first, zones split by "|". The main unit
+// keeps the rings in flash across a reboot (fridge_rings.h); the time it was off is empty. The newest point is up to 15 min
 // old; the graph puts it at "now". Shown only when opened with the graph button in the card header (remembered per
 // browser, van.frg); under 2 points it says "collecting". Faint dashed lines: the current set
 // points. A third part (main units from 2026-12-29) has the compressor duty of each 15 min, 0 to 100, ff = no
 // value: amber shade behind the lines. Card title: "run N%", Fridge compressor duty 24h (the main unit counts only
-// time with the Bluetooth link up). Fridge compressor duty 1h is not shown.
+// time with the Bluetooth link up; no value under 15 min of known time). Fridge compressor duty 1h is not shown.
 const FRC = ['var(--teal)', 'var(--blue)'];
 let frGOpen = false;
 try { frGOpen = localStorage.getItem('van.frg') === '1'; } catch (_) {}
