@@ -66,7 +66,7 @@ const HKEYS = {
 // Run for: minutes from now. Start at: run time after the start, 0 = until turned off.
 const PW = [['T', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
 const RT = [[30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
-const SD = [[0, 'Until off'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
+const SD = [[0, 'Until off'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [240, '4 h']];
 const durTxt = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
 
 const PAGES = [
@@ -150,7 +150,7 @@ function shell() {
         <button id="bRtOff" class="zone ghost" hidden>Cancel timer, keep heating</button>
         <div class="row" style="align-items:center"><div class="caps ic">${svg('alarm')}Start at</div><div id="ssLbl" class="sub"></div></div>
         <div class="grid2"><input id="ssTime" class="tin" type="time" value="06:00" aria-label="Start time, Vincent's local time"><button id="bSs" class="zone">Set start</button></div>
-        <div class="seg" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
+        <div class="seg s5" role="group" aria-label="Run time after the start" id="ssSeg">${SD.map(([m, l]) => `<button data-sd="${m}">${l}</button>`).join('')}</div>
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
       </div>
       <div class="card" id="frCard" hidden>
