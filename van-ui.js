@@ -33,6 +33,7 @@ const ICON = {
   timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
   alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/>',
   fridge: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M12 7v12M8 4h8M7 11h2M15 11h2"/>',
+  diag: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
 };
 // Battery outline filled to the state of charge. A bolt shows while charging.
 function battery(soc, charging) {
@@ -85,7 +86,7 @@ function shell() {
   const root = document.createElement('div');
   root.id = 'van';
   root.innerHTML = `
-  <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lights</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><span id="link" class="dot" title="Connection"></span></div></header>
+  <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lights</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><button id="bDiag" class="ghost hicon" aria-label="Diagnostics" title="Diagnostics">${svg('diag')}</button><span id="link" class="dot" title="Connection"></span></div></header>
   <div id="banner" class="banner" hidden></div>
   <div id="fuelBanner" class="banner warn" role="status" hidden></div>
   <div id="runBanner" class="banner warn" role="status" hidden></div>
@@ -113,6 +114,10 @@ function shell() {
       </div>
       <div class="grid3 btrow">${[1, 0, 2].map((i) => (i ? `<div class="card"><div class="sub ic">${svg('env')}Battery ${i}</div><div id="bt${i}" class="mid">--°F</div><div id="bt${i}s" class="sub">No data</div></div>`
         : `<div class="card" id="balCard"><div class="sub ic">${svg('energy')}Balance</div><div id="imb" class="mid">-- V</div><div id="imbs" class="sub">No data</div></div>`)).join('')}</div>
+      <div class="card" id="c1kCard">
+        <div class="row" style="align-items:center"><div><div class="sub ic">${svg('plug')}Anker C1000</div><div id="c1kSub" class="sub">No data</div></div>
+          <div id="c1kSoc" class="mid">--%</div></div>
+      </div>
     </section>
     <section id="p-water" hidden>
       <div class="card" id="waterCard">
@@ -196,6 +201,12 @@ function shell() {
       <div class="hstats"><div><div class="sub">Now</div><b id="hNow">--</b></div><div><div class="sub">Low</div><b id="hMin">--</b></div><div><div class="sub">High</div><b id="hMax">--</b></div></div>
       <div class="hbox"><svg id="hGraph" class="hgraph" viewBox="0 0 340 196" role="img" aria-label="History graph"></svg><div id="hMsg" class="hmsg" hidden></div></div>
       <div class="seg" role="group" aria-label="Range">${HRANGES.map(([r, l]) => `<button data-r="${r}">${l}</button>`).join('')}</div>
+    </div></div>
+  <div id="diag" class="sheet" hidden><div class="scrim" id="dScrim"></div>
+    <div class="panel dpanel" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+      <div class="row" style="align-items:center"><div><div class="caps">Main unit</div><h2 id="dTitle">Diagnostics</h2></div>
+        <button id="dClose" class="ghost icon" aria-label="Close">${svg('close')}</button></div>
+      <div id="dBody"></div>
     </div></div>`;
   document.body.prepend(root);
 }
@@ -315,11 +326,12 @@ const NAMES = {
     'Odometer', 'Outside temperature', 'Outside temperature (van)',
     'Pitch', 'Roll', 'Battery 1 temperature', 'Battery 2 temperature', 'Battery imbalance',
     'Fridge zone 1', 'Fridge zone 2', 'Fridge current (hour avg)', 'Fridge compressor duty 1h', 'Fridge compressor duty 24h',
+    'C1000 battery', 'C1000 in', 'C1000 out',
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
   binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due',
-    'Fridge zone 1 lid', 'Fridge zone 2 lid', 'Fridge connected'],
+    'Fridge zone 1 lid', 'Fridge zone 2 lid', 'Fridge connected', 'C1000 car socket on', 'C1000 AC on'],
   text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state',
     'Heater next start', 'Fridge history'],
   number: ['Van latitude', 'Van longitude', 'Dump time', 'Heater time left', 'Fridge zone 1 set', 'Fridge zone 2 set'],
@@ -511,6 +523,13 @@ function render() {
   $('#imb').style.color = !isNaN(imb) && Math.abs(imb) > 0.2 ? 'var(--amber)' : '';
   $('#imbs').textContent = isNaN(imb) ? 'No data' : Math.abs(imb) > 0.2 ? 'Check' : 'OK';
   $('#imbs').style.color = $('#imb').style.color;
+  // Anker C1000 Gen 2 over Bluetooth (component anker_solix): battery %, total in and out, the car socket and AC
+  // outputs. NAN when it has not answered for 3 polls (out of range, off, or the Anker app holds the link).
+  const cS = num('sensor/C1000 battery'), cI = num('sensor/C1000 in'), cO = num('sensor/C1000 out');
+  $('#c1kSoc').textContent = fmt(cS) + '%';
+  const cOn = [bon('binary_sensor/C1000 car socket on') && 'car socket', bon('binary_sensor/C1000 AC on') && 'AC'].filter(Boolean);
+  $('#c1kSub').textContent = isNaN(cS) ? 'No data'
+    : `In ${fmt(cI)} W, out ${fmt(cO)} W` + (cOn.length ? `, ${cOn.join(' and ')} on` : '');
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
@@ -1291,12 +1310,69 @@ function wire() {
   });
   $('#hClose').onclick = closeHist;
   $('#hScrim').onclick = closeHist;
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hOpen) closeHist(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hOpen) closeHist(); else if (e.key === 'Escape' && dOpen) closeDiag(); });
+  $('#bDiag').hidden = !!AWAY;
+  $('#bDiag').onclick = openDiag;
+  $('#dClose').onclick = closeDiag;
+  $('#dScrim').onclick = closeDiag;
   document.querySelectorAll('#sheet .seg button').forEach((b) => { b.onclick = () => { if (hOpen) { hOpen.r = b.dataset.r; loadHist(); } }; });
 }
 
+// ---- Diagnostics sheet (owner, 2026-12-30). The header icon opens it. In the van only: most of these entities have
+// no MQTT state topic. NA when the entity has no value (battery not answering, sensor not in this build).
+let dOpen = false;
+const dEsc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dNum = (id, d, u) => { const v = num(id); return isNaN(v) ? '' : v.toFixed(d) + u; };
+const dF = (id) => { const c = num(id); return isNaN(c) ? '' : `${Math.round(cToF(c))}°F`; };   // LiTime and chip in °C
+const dTxt = (id) => { const e = S[id]; const t = e ? String(e.state != null ? e.state : e.value != null ? e.value : '') : ''; return t === 'NA' ? '' : t; };
+const dUp = (id) => {   // seconds to "3d 4h", "5h 12m" or "7m"
+  const v = num(id); if (isNaN(v)) return '';
+  const m = Math.floor(v / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+};
+const dVal = (v) => (v === '' ? '<span class="na">NA</span>' : dEsc(v));
+// Wi-Fi watchdog step log (2026-12-31): one entry a line in the text sensor, shown as a short list.
+const dLog = (t) => (t === '' ? '<div><span class="na">NA</span></div>' : `<ol class="dlog">${t.split('\n').map((l) => `<li>${dEsc(l)}</li>`).join('')}</ol>`);
+const DBAT = [['Voltage', (i) => dNum(`sensor/Battery ${i} voltage`, 2, ' V')], ['Current', (i) => dNum(`sensor/Battery ${i} current`, 1, ' A')],
+  ['Charge', (i) => dNum(`sensor/Battery ${i}`, 0, '%')], ['Temp', (i) => dF(`sensor/Battery ${i} temperature`)],
+  ['Cell min', (i) => dNum(`sensor/Battery ${i} cell min`, 3, ' V')], ['Cell max', (i) => dNum(`sensor/Battery ${i} cell max`, 3, ' V')]];
+function renderDiag() {
+  if (!dOpen) return;
+  const imb = num('sensor/Battery imbalance');
+  const row = (l, v) => `<div class="drow"><span>${l}</span><b>${dVal(v)}</b></div>`;
+  $('#dBody').innerHTML = `
+    <div class="dsec"><div class="caps ic">${svg('energy')}Batteries</div>
+      <div class="dbat"><span></span><span class="sub">Battery 1</span><span class="sub">Battery 2</span>
+        ${DBAT.map(([l, f]) => `<span>${l}</span><b>${dVal(f(1))}</b><b>${dVal(f(2))}</b>`).join('')}</div>
+      ${row('Imbalance', isNaN(imb) ? '' : imb.toFixed(2) + ' V')}</div>
+    <div class="dsec"><div class="caps ic">${svg('diag')}Board</div>
+      ${row('Chip temp', dF('sensor/Chip temperature'))}
+      ${row('Heap free', dNum('sensor/Heap internal free', 1, ' kB'))}
+      ${row('Heap min', dNum('sensor/Heap internal minimum free', 1, ' kB'))}
+      ${row('Largest block', dNum('sensor/Heap internal largest block', 1, ' kB'))}
+      ${row('PSRAM free', dNum('sensor/PSRAM free', 0, ' kB'))}
+      ${row('Uptime', dUp('sensor/Uptime'))}
+      ${row('Reset reason', dTxt('text_sensor/Reset reason'))}</div>
+    <div class="dsec"><div class="caps ic">Wi-Fi</div>
+      <div class="dtxt"><span>Watchdog</span><div>${dVal(dTxt('text_sensor/Wi-Fi watchdog'))}</div></div>
+      <div class="dtxt"><span>Last restart</span><div>${dVal(dTxt('text_sensor/Wi-Fi watchdog last restart'))}</div></div>
+      <div class="dtxt"><span>Step log, newest first</span>${dLog(dTxt('text_sensor/Wi-Fi watchdog log'))}</div></div>`;
+}
+function openDiag() {
+  dOpen = true;
+  $('#diag').hidden = false;
+  document.body.style.overflow = 'hidden';
+  renderDiag();
+  $('#dClose').focus();
+}
+function closeDiag() {
+  dOpen = false;
+  $('#diag').hidden = true;
+  document.body.style.overflow = '';
+}
+
 let pending = false;
-function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; render(); }); } }
+function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; render(); renderDiag(); }); } }
 
 let T;
 if (AWAY) {
