@@ -9,6 +9,7 @@ const $ = (q) => document.querySelector(q);
 const BANK_AH = 320;
 const BANK_V = 24;
 const BANK_KWH = 8.2;              // nominal, the same figure as the galley screen (bank_kwh)
+const C1K_WH = 1024;  // Anker SOLIX C1000 Gen 2 rated capacity (Anker spec page)
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const ICON = {
@@ -528,8 +529,15 @@ function render() {
   const cS = num('sensor/C1000 battery'), cI = num('sensor/C1000 in'), cO = num('sensor/C1000 out');
   $('#c1kSoc').textContent = fmt(cS) + '%';
   const cOn = [bon('binary_sensor/C1000 car socket on') && 'car socket', bon('binary_sensor/C1000 AC on') && 'AC'].filter(Boolean);
+  // Time to empty or full: the C1000 sends none, so it is worked out here from the rated 1,024 Wh (Anker spec page)
+  // and the net power. Rough: no conversion losses, no app charge limits, and the load changes (heater, compressor).
+  const cNet = cI - cO;
+  const cHrs = isNaN(cS) || isNaN(cNet) || Math.abs(cNet) < 3 ? NaN
+    : cNet < 0 ? (cS / 100 * C1K_WH) / -cNet : ((100 - cS) / 100 * C1K_WH) / cNet;
+  const cDur = (h) => h >= 48 ? `${Math.round(h / 24)} d` : h >= 1 ? `${Math.round(h)} h` : `${Math.max(1, Math.round(h * 60))} min`;
   $('#c1kSub').textContent = isNaN(cS) ? 'No data'
-    : `In ${fmt(cI)} W, out ${fmt(cO)} W` + (cOn.length ? `, ${cOn.join(' and ')} on` : '');
+    : `In ${fmt(cI)} W, out ${fmt(cO)} W` + (cOn.length ? `, ${cOn.join(' and ')} on` : '')
+      + (isNaN(cHrs) ? '' : `. About ${cDur(cHrs)} to ${cNet < 0 ? 'empty' : 'full'}`);
   const bv = num('sensor/Battery voltage');
   $('#bank').textContent = (isNaN(soc) ? '-- kWh' : `${(soc / 100 * BANK_KWH).toFixed(1)} kWh`) + ` of ${BANK_KWH} kWh, ` + (isNaN(bv) ? '-- V' : bv.toFixed(1) + ' V');
   // Van data from the WiCAN PRO: only while the van is awake and Starlink is up, so show how old it is.
