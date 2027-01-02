@@ -90,7 +90,6 @@ function shell() {
   <header><div class="brand"><div class="name">Vincent</div><h1 id="title">Lights</h1></div><div class="meta"><span id="clock" class="chip" title="Vincent's local time">--:--</span><span id="hbatt" class="chip"></span><span id="htemp" class="chip"></span><button id="bDiag" class="ghost hicon" aria-label="Diagnostics" title="Diagnostics">${svg('diag')}</button><span id="link" class="dot" title="Connection"></span></div></header>
   <div id="banner" class="banner" hidden></div>
   <div id="fuelBanner" class="banner warn" role="status" hidden></div>
-  <div id="runBanner" class="banner warn" role="status" hidden></div>
   <main id="pages">
     <section id="p-light">
       <div class="card">
@@ -140,6 +139,7 @@ function shell() {
           <div style="text-align:center"><div class="sub">Set to</div><div id="sp" class="mid" style="color:var(--amber)">--°</div></div>
           <button id="bUp" aria-label="Raise set point">+</button></div>
         <button id="bPrime" class="zone ghost" hidden>Prime fuel</button>
+        <div id="hIdle" class="idlewarn" role="status" hidden></div>
       </div>
       <div class="card" id="runCard" hidden>
         <div class="row" style="align-items:center"><div class="caps ic">${svg('flame')}Power</div><div id="pwLbl" class="sub"></div></div>
@@ -179,6 +179,7 @@ function shell() {
         <div id="vehLast" class="sub" style="text-align:center" hidden></div>
         <div class="row" style="align-items:center"><div id="eng" class="annun" role="status">Engine<br>run</div>
           <div class="odow"><div id="odo" class="odo" role="img" aria-label="Odometer"></div><span class="sub">Miles</span></div></div>
+        <div id="eIdle" class="idlewarn" role="status" hidden></div>
       </div>
       <div class="card map" id="map">
         <div class="row" style="align-items:center">
@@ -323,7 +324,7 @@ const NAMES = {
   light: ['Roof white', 'Roof red', 'Floor', 'Awning'],
   sensor: ['Battery', 'Battery voltage', 'Battery current', 'Battery power', 'Time to empty', 'Solar', 'Alternator', 'Loads',
     'Fresh tank', 'Grey tank', 'Cabin temperature', 'Grey dump time left', 'Van UTC offset',
-    'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run',
+    'Fuel level', 'Starter battery', 'Fuel level (estimated)', 'Heater days since run', 'Engine days since run',
     'Odometer', 'Outside temperature', 'Outside temperature (van)',
     'Pitch', 'Roll', 'Battery 1 temperature', 'Battery 2 temperature', 'Battery imbalance',
     'Fridge zone 1', 'Fridge zone 2', 'Fridge current (hour avg)', 'Fridge compressor duty 1h', 'Fridge compressor duty 24h',
@@ -331,7 +332,7 @@ const NAMES = {
     ...[1, 2, 3, 4, 5].flatMap((i) => [`Forecast ${i} high`, `Forecast ${i} low`, `Forecast ${i} sky`, `Forecast ${i} rain chance`]),
     'Forecast day of week', 'Forecast night', 'Hourly first hour',
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((i) => [`Hourly ${i} temperature`, `Hourly ${i} rain chance`])],
-  binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due',
+  binary_sensor: ['Grey dump open', 'Engine running', 'Fuel level estimated', 'Heater low fuel lock', 'Heater run due', 'Engine run due',
     'Fridge zone 1 lid', 'Fridge zone 2 lid', 'Fridge connected', 'C1000 car socket on', 'C1000 AC on'],
   text_sensor: ['Heater low fuel stop', 'Vehicle data time', 'Heater fault', 'Heater state', 'Tilt time', 'Level state',
     'Heater next start', 'Fridge history'],
@@ -574,9 +575,14 @@ function render() {
   const lowLock = bon('binary_sensor/Heater low fuel lock');
   $('#fuelBanner').hidden = !stopTxt && !lowLock;
   $('#fuelBanner').textContent = (stopTxt ? stopTxt + '.' : 'Low fuel, engine off.') + ' To start the heater anyway, tap Heater off twice within 10 s.';
+  // Idle reminders (owner, 2027-01-01): a line on the card only past the interval (main unit "... run due"), nothing
+  // otherwise.
   const due = bon('binary_sensor/Heater run due'), rd = num('sensor/Heater days since run');
-  $('#runBanner').hidden = !due;
-  $('#runBanner').textContent = `Heater: run it 15 min (last run ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'} ago).`;
+  $('#hIdle').hidden = !due;
+  $('#hIdle').textContent = `Heater not run in ${isNaN(rd) ? 'over a month' : Math.round(rd) + ' days'}. Run it for 15 min to keep the pump and fuel line moving.`;
+  const edue = bon('binary_sensor/Engine run due'), ed = num('sensor/Engine days since run');
+  $('#eIdle').hidden = !edue;
+  $('#eIdle').textContent = `Engine not run in ${isNaN(ed) ? 'a while' : Math.round(ed) + ' days'}.`;
   $('#vehAge').textContent = isNaN(seen) ? 'No reading yet' : ago(Date.now() / 1000 - seen);
   const odo = num('sensor/Odometer');
   // Odometer: 6 drums of whole miles and a white tenths drum.

@@ -86,6 +86,7 @@ button.frgb svg{width:16px;height:16px}button.frgb.on{color:var(--text);border-c
 .hours{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;text-align:center}.hours b{display:block;font:600 20px/1.2 var(--num)}
 .banner{margin:0 20px 4px;padding:3px 12px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:16px;background:var(--onbg);border:1px solid var(--online);color:var(--ontext);font-size:12px}
 .banner.warn{background:var(--card);border-color:var(--amber);color:var(--amber)}
+.idlewarn{margin-top:8px;padding:6px 10px;border:1px solid var(--amber);border-radius:8px;color:var(--amber);font-size:12px;line-height:16px}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
 .fld input{height:52px;border-radius:12px;border:1px solid var(--btnline);background:var(--btn);color:var(--text);font:16px system-ui,-apple-system,sans-serif;padding:0 14px}
 nav{position:fixed;left:0;right:0;bottom:0;background:#0b0e0d;border-top:1px solid var(--line);padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
