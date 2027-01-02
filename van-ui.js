@@ -60,7 +60,15 @@ const HKEYS = {
   outside: ['Outside', '°F', 0, () => outsideF()],
   fresh: ['Fresh tank', '%', 0, () => num('sensor/Fresh tank'), [0, 100]],
   grey: ['Grey tank', '%', 0, () => num('sensor/Grey tank'), [0, 100]],
+  c1k: ['C1000', '%', 0, () => num('sensor/C1000 battery'), [0, 100]],
+  // Compressor duty (main unit history key comp, 0 to 100 % of each point). Live value for the 24 h tail: the
+  // compressor state, 100 or 0 (in the van only; not on MQTT). Now: duty of the last hour.
+  comp: ['Fridge compressor', '%', 0, () => { const c = S['binary_sensor/Fridge compressor']; return !c || !bon('binary_sensor/Fridge connected') || typeof c.value !== 'boolean' ? NaN : c.value ? 100 : 0; }, [0, 100], () => num('sensor/Fridge compressor duty 1h')],
 };
+// Duty shade behind a graph: history key, colour, words for the subtitle. One faint block over the full height per
+// point with a duty above 0, more opaque for more duty. heat (Heater heating) stays empty while the handheld owns
+// the heater (main unit substitution heater_on_handheld).
+const HDUTY = { cabin: ['heat', 'var(--red)', 'shade: heating'], comp: ['comp', 'var(--blue)', 'shade: running'] };
 
 // Heater run modes (main unit, README "Heater run modes"). Power: T = thermostat (Auto), 1 to 5 = fixed gear.
 // Run for: minutes from now. Start at: run time after the start, 0 = until turned off.
@@ -114,8 +122,8 @@ function shell() {
       </div>
       <div class="grid3 btrow">${[1, 0, 2].map((i) => (i ? `<div class="card"><div class="sub ic">${svg('env')}Battery ${i}</div><div id="bt${i}" class="mid">--°F</div><div id="bt${i}s" class="sub">No data</div></div>`
         : `<div class="card" id="balCard"><div class="sub ic">${svg('energy')}Balance</div><div id="imb" class="mid">-- V</div><div id="imbs" class="sub">No data</div></div>`)).join('')}</div>
-      <div class="card" id="c1kCard">
-        <div class="row" style="align-items:center"><div><div class="sub ic">${svg('plug')}Anker C1000</div><div id="c1kSub" class="sub">No data</div></div>
+      <div class="card tap" id="c1kCard" data-h="c1k" role="button" tabindex="0" aria-label="C1000 history">
+        <div class="row" style="align-items:center"><div><div class="sub ic">${svg('plug')}Anker C1000${HINT}</div><div id="c1kSub" class="sub">No data</div></div>
           <div id="c1kSoc" class="mid">--%</div></div>
       </div>
     </section>
@@ -154,7 +162,7 @@ function shell() {
         <button id="bSsOff" class="zone ghost" hidden>Cancel start</button>
       </div>
       <div class="card" id="frCard" hidden>
-        <div class="row frhd"><div class="caps ic">${svg('fridge')}Fridge<span id="frRun" class="sub frrun" title="Compressor run, last 24 h"></span></div><div class="lvr"><span id="frA" class="sub frcl" title="Fridge current, last hour average"></span><span id="frSt" class="sub frcl"></span><button id="bFrG" class="frgb ghost" aria-expanded="false" aria-label="24 h graph">${svg('graph')}</button><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
+        <div class="row frhd"><div class="caps ic">${svg('fridge')}Fridge<span id="frRun" class="sub frrun tap" data-h="comp" role="button" tabindex="0" aria-label="Compressor history" title="Compressor run, last 24 h"></span></div><div class="lvr"><span id="frA" class="sub frcl" title="Fridge current, last hour average"></span><span id="frSt" class="sub frcl"></span><button id="bFrG" class="frgb ghost" aria-expanded="false" aria-label="24 h graph">${svg('graph')}</button><button id="bFridge" class="pill" aria-pressed="false">--</button></div></div>
         <div id="frD" class="frd">${[1, 2].map((i) => `<div class="frc" id="frc${i}"><svg viewBox="0 0 100 70" preserveAspectRatio="none" aria-hidden="true"><path d="${i === 1 ? 'M1,1H99V69H1Z' : 'M1,1H99V59H72V69H1Z'}" vector-effect="non-scaling-stroke"/></svg>
           <div class="frr"><span class="frl">Zone ${i}</span><button class="frsw" id="frsw${i}" role="switch" aria-checked="false" aria-label="Zone ${i} power"></button></div>
           <div class="frr"><span id="fz${i}" class="frt">--°F</span><span id="fof${i}" class="sub frof" hidden>off</span><div class="fset" id="fst${i}"><button data-fz="${i}" data-fd="-1" aria-label="Lower zone ${i} set point">−</button><span id="fsv${i}" class="sub">--°</span><button data-fz="${i}" data-fd="1" aria-label="Raise zone ${i} set point">+</button></div></div>${i === 2 ? '<span class="fra">aft</span>' : ''}</div>`).join('')}</div>
@@ -368,9 +376,11 @@ function mqttTransport(cfg) {
         // comes every 6 h; <key>/recent (every hour) has the 24 h points since 1 h before the last full one.
         if (t[0] === 'history' && t.length === 3) {
           try { HIST[`${t[1]}/${t[2]}`] = JSON.parse(msg); } catch (_) { return; }
-          if (hOpen && hOpen.k === t[1] && (hOpen.r === t[2] || (t[2] === 'recent' && hOpen.r === '24h'))) {
+          const hit = hOpen && (hOpen.r === t[2] || (t[2] === 'recent' && hOpen.r === '24h'));
+          if (hit && hOpen.k === t[1]) {
             hOpen.data = T.historyNow(hOpen.k, hOpen.r); hOpen.state = hOpen.data ? 'ok' : 'wait'; drawHist();
           }
+          if (hit && HDUTY[hOpen.k] && HDUTY[hOpen.k][0] === t[1]) { hOpen.duty = T.historyNow(t[1], hOpen.r); drawHist(); }
           return;
         }
         const id = byOid[`${t[0]}/${t[1]}`];
@@ -635,7 +645,7 @@ function render() {
   $('#sp').textContent = isNaN(spv) ? '--°F' : spv + '°F';
   const outT = outsideF();
   $('#outT').textContent = isNaN(outT) ? '--°F' : Math.round(outT) + '°F';
-  if (hOpen) $('#hNow').textContent = hFmt(HKEYS[hOpen.k][3](), hOpen.k);
+  if (hOpen) $('#hNow').textContent = hFmt((HKEYS[hOpen.k][5] || HKEYS[hOpen.k][3])(), hOpen.k);
   // Status line: what the heater does now (climate action, main unit "Heater state"). The button shows the switch.
   // On: Heating while the burner runs, Cooling in the fan run after a burn, Idle when on and not burning (in
   // Thermostat mode the heater stops when the cabin is warm enough and starts again by itself when it cools).
@@ -815,8 +825,9 @@ function withLive(k, r, data) {
 // In the van: fetch the open 24 h graph again each minute (the main unit's 1 min samples), with no Loading flash.
 async function refreshHist() {
   if (!hOpen || AWAY || hOpen.r !== '24h' || hOpen.state !== 'ok') return;
-  const my = hSeq, d = await T.history(hOpen.k, hOpen.r);
-  if (d && hOpen && my === hSeq) { hOpen.data = d; drawHist(); }
+  const my = hSeq, du = HDUTY[hOpen.k];
+  const [d, dd] = await Promise.all([T.history(hOpen.k, hOpen.r), du ? T.history(du[0], hOpen.r) : null]);
+  if (d && hOpen && my === hSeq) { hOpen.data = d; if (dd) hOpen.duty = dd; drawHist(); }
 }
 setInterval(liveTick, 30000);
 setInterval(refreshHist, 60000);
@@ -825,7 +836,7 @@ let hSeq = 0;
 const hFmt = (v, k) => (v == null || isNaN(v) ? '--' : Math.round(v) + (HKEYS[k][1] === 'W' ? ' W' : HKEYS[k][1]));
 function openHist(k) {
   if (!HKEYS[k]) return;
-  hOpen = { k, r: (hOpen && hOpen.r) || '24h', data: null, state: 'load' };
+  hOpen = { k, r: (hOpen && hOpen.r) || '24h', data: null, duty: null, state: 'load' };
   $('#hTitle').textContent = HKEYS[k][0];
   $('#sheet').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -842,10 +853,13 @@ async function loadHist() {
   if (!hOpen) return;
   const my = ++hSeq, { k, r } = hOpen;
   hOpen.state = 'load';
+  hOpen.duty = null;
   drawHist();
-  const d = await T.history(k, r);
+  const du = HDUTY[k];
+  const [d, dd] = await Promise.all([T.history(k, r), du ? T.history(du[0], r) : null]);
   if (!hOpen || my !== hSeq) return;
   hOpen.data = d;
+  hOpen.duty = dd;
   hOpen.state = d ? 'ok' : AWAY ? 'wait' : 'down';
   drawHist();
 }
@@ -886,13 +900,13 @@ function drawHist() {
   if (!hOpen) return;
   const { k, r } = hOpen, data = withLive(k, r, hOpen.data);
   const state = hOpen.state !== 'load' && data && data.v ? 'ok' : hOpen.state;
-  const [, unit, , live, fixed] = HKEYS[k];
+  const [, unit, , live, fixed, nowFn] = HKEYS[k];
   document.querySelectorAll('#sheet .seg button').forEach((b) => {
     const on = b.dataset.r === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   });
   const label = HRANGES.find((x) => x[0] === r)[1].replace(' ', '\u00a0');
-  $('#hSub').textContent = `Last ${label}`;
-  $('#hNow').textContent = hFmt(live(), k);
+  $('#hSub').textContent = `Last ${label}${HDUTY[k] ? ', ' + HDUTY[k][2] : ''}`;
+  $('#hNow').textContent = hFmt((nowFn || live)(), k);
   const W = 340, H = 196, X0 = 36, X1 = 332, Y0 = 12, Y1 = 158;
   const v = (data && data.v) || [], lo = (data && data.lo) || v, hi = (data && data.hi) || v;
   const vals = [...lo, ...hi, ...v].filter((x) => x != null);
@@ -901,7 +915,7 @@ function drawHist() {
   msg.textContent = state === 'load' ? 'Loading…' : state === 'down' ? 'Main unit not reachable' : state === 'wait'
     ? 'No history from Vincent yet. He sends it while online.' : 'No history yet';
   // Low and High include the Now value: every range ends now, so Now can never be outside them.
-  const nowV = live(), ext = isNaN(nowV) ? [] : [nowV];
+  const nowV = (nowFn || live)(), ext = isNaN(nowV) ? [] : [nowV];
   $('#hMin').textContent = vals.length ? hFmt(Math.min(...lo.filter((x) => x != null), ...ext), k) : '--';
   $('#hMax').textContent = vals.length ? hFmt(Math.max(...hi.filter((x) => x != null), ...ext), k) : '--';
   if (!data || !vals.length) { $('#hGraph').innerHTML = ''; return; }
@@ -929,6 +943,13 @@ function drawHist() {
     const x = xs(t).toFixed(1);
     g += `<line x1="${x}" x2="${x}" y1="${Y0}" y2="${Y1}" class="grid v"/><text x="${x}" y="${Y1 + 18}" class="gh">${l}</text>`;
   }
+  // Duty shade (HDUTY), behind the band and the line, clipped to the graph.
+  const du = HDUTY[k], dd = hOpen.duty;
+  if (du && dd && dd.v && dd.d) dd.v.forEach((x, i) => {
+    if (x == null || !(x > 0)) return;
+    const a = Math.max(X0, xs(dd.s + i * dd.d)), b = Math.min(X1, xs(dd.s + (i + 1) * dd.d));
+    if (b > a) g += `<rect x="${a.toFixed(1)}" y="${Y0}" width="${(b - a).toFixed(2)}" height="${Y1 - Y0}" fill="${du[1]}" fill-opacity="${(0.04 + 0.16 * Math.min(100, x) / 100).toFixed(3)}"/>`;
+  });
   // Runs of buckets with data: a band from low to high (when the range has them), then the average line.
   const runs = [];
   let cur = [];
