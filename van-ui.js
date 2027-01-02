@@ -985,8 +985,8 @@ function tiltDial(v, kind) {
   const na = isNaN(v), X = 5, dir = kind === 'p' ? -1 : 1;
   const a = na ? 0 : dir * X * Math.max(-10, Math.min(10, v));
   let g = instCase() + `<g class="${na ? 'dim' : ''}">`;
-  // Colour bands under each scale, the same guide as the readout: green under 1°, amber 1 to 3°, red 3 to 10°.
-  const TB = [[-10, -3, 'r'], [-3, -1, 'a'], [-1, 1, 'g'], [1, 3, 'a'], [3, 10, 'r']];
+  // Colour bands under each scale, the same guide as the readout: green under 2°, amber 2 to 3°, red 3 to 10° (owner 2027-01-01: 2° is not felt).
+  const TB = [[-10, -3, 'r'], [-3, -2, 'a'], [-2, 2, 'g'], [2, 3, 'a'], [3, 10, 'r']];
   for (const side of [90, -90]) for (const [f, t, c] of TB) g += `<path d="${arc(80, side + f * X, side + t * X)}" class="iband ${c}"/>`;
   for (const side of [90, -90]) {
     for (let d = -10; d <= 10; d++) if (d) g += tick(side + d * X, 84, d % 5 ? 78 : 72, d % 5 ? 'imin' : 'imaj');
@@ -1006,9 +1006,9 @@ function renderLevel() {
   const calib = st === 'level' || st === 'measuring';
   $('#tP').innerHTML = tiltDial(p, 'p');
   $('#tR').innerHTML = tiltDial(r, 'r');
-  // Readout: "Level" under 0.3°. Colour as a guide only: green under 1°, amber 1 to 3°, red over 3°.
+  // Readout: "Level" under 0.3°. Colour as a guide only: green under 2°, amber 2 to 3°, red over 3°.
   const word = (v, pos, neg) => (isNaN(v) ? '--' : Math.abs(v) < 0.3 ? 'Level' : `${v > 0 ? pos : neg} ${Math.abs(v).toFixed(1)}°`);
-  const col = (v) => (isNaN(v) ? '' : Math.abs(v) < 1 ? 'g' : Math.abs(v) <= 3 ? 'a' : 'r');
+  const col = (v) => (isNaN(v) ? '' : Math.abs(v) < 2 ? 'g' : Math.abs(v) <= 3 ? 'a' : 'r');
   $('#pTxt').textContent = word(p, 'Nose up', 'Nose down'); $('#pTxt').className = col(p);
   $('#rTxt').textContent = word(r, 'Leaning right', 'Leaning left'); $('#rTxt').className = col(r);
   $('#tP').setAttribute('aria-label', 'Front to back: ' + $('#pTxt').textContent);
